@@ -2,6 +2,8 @@
 
 ### For Thief: The Dark Project Remastered
 
+VMM is a free Thief Remastered mod manager for KPF mods, fan missions, translations and graphics overrides. [Official project page at Conselho dos Guardiões](https://conselhodosguardioes.com.br/oficina/tvmm) | [Download the public beta](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases/tag/v0.3.5-beta).
+
 **VMM for Thief Remastered** - Your mods. Your priorities. Your Thief.
 
 An independent, open-source Windows mod manager for Thief: The Dark Project Remastered, developed by the Thief VIP Studio. **From Taffers, for Taffers.**

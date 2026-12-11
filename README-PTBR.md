@@ -2,6 +2,8 @@
 
 ### For Thief: The Dark Project Remastered
 
+Gerenciador de mods gratuito para Thief Remastered, com prioridade VIP para mods KPF, Fan Missions, traduções e recursos gráficos. [Página oficial na Oficina dos Guardiões](https://conselhodosguardioes.com.br/oficina/tvmm) | [Baixar a beta pública](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases/tag/v0.3.5-beta).
+
 **VMM for Thief Remastered** - seus mods, suas prioridades, seu Thief.
 
 Ferramenta independente de codigo aberto para Windows, criada pelo Thief VIP Studio. O seletor nativo continua util para configuracoes globais. O VMM acrescenta perfis por campanha e a prioridade VIP, que permite sobrepor recursos internos das FMs sem reempacotar a campanha.
