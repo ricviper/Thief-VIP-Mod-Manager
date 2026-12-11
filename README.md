@@ -1,12 +1,14 @@
-# Thief TDP Remastered Mod Manager
+# VMM - VIP Mod Manager
 
-**Thief VIP Mod Manager (TVMM)** — Your mods. Your priorities. Your Thief.
+### For Thief: The Dark Project Remastered
+
+**VMM for Thief Remastered** - Your mods. Your priorities. Your Thief.
 
 An independent, open-source Windows mod manager for Thief: The Dark Project Remastered, developed by the Thief VIP Studio. **From Taffers, for Taffers.**
 
-## Why use TVMM instead of the built-in mod selector?
+## Why use VMM instead of the built-in mod selector?
 
-The native selector remains useful for global mod management. TVMM adds saved campaign-specific configurations and a VIP priority layer, designed to override resources inside fan missions without repacking the missions themselves.
+The native selector remains useful for global mod management. VMM adds saved campaign-specific configurations and a VIP priority layer, designed to override resources inside fan missions without repacking the missions themselves.
 
 - **VIP priority:** promote translations, HD resource packs and compatible replacements above campaign resources. Arrange multiple VIPs in priority order.
 - **Per-campaign profiles:** different mod sets for the original campaign, expansion and installed fan missions.
@@ -18,7 +20,7 @@ The native selector remains useful for global mod management. TVMM adds saved ca
 - **Engine capacity meter:** checks the shared registered paths across all saved profiles, including disabled registrations, and the VIP chain. Conservative 255-byte limit per chain and 63 combined paths.
 - **Official resources:** displayed separately and protected in this beta. Their native state is preserved.
 - **Four interface languages:** English, Brazilian Portuguese, Russian and Simplified Chinese.
-- **Local backup and restore:** preserves the original load declarations and local runtime before changes. No game assets or KPFs are redistributed or repacked by TVMM.
+- **Local backup and restore:** preserves the original load declarations and local runtime before changes. No game assets or KPFs are redistributed or repacked by VMM.
 
 ## Install and use (public beta, Windows Steam)
 
@@ -35,9 +37,9 @@ Use a normal mod whenever that is sufficient. VIP is intended for replacements t
 
 ## Beta status and compatibility
 
-The Context 07 runtime has been tested with real Steam campaigns, translations and modular community mods in the developer's installation. The public first-install/restore path has passed isolated filesystem tests; clean-install in-game behavior, other game builds, Continue, and third-party combinations still need community testing. GOG integration is not validated and is disabled in this beta. Official hidden KPFs cannot be managed like ordinary mods. Custom local menus and other priority writers are not supported for initial installation: the installer refuses to overwrite them. Back up and restore your original local menu/configuration before using TVMM. The native dependency mechanism remains research, not a supported feature.
+The Context 07 runtime has been tested with real Steam campaigns, translations and modular community mods in the developer's installation. The public first-install/restore path has passed isolated filesystem tests; clean-install in-game behavior, other game builds, Continue, and third-party combinations still need community testing. GOG integration is not validated and is disabled in this beta. Official hidden KPFs cannot be managed like ordinary mods. Custom local menus and other priority writers are not supported for initial installation: the installer refuses to overwrite them. Back up and restore your original local menu/configuration before using VMM. The native dependency mechanism remains research, not a supported feature.
 
-## Help improve TVMM
+## Help improve VMM
 
 Please report behavior through GitHub Issues: version, game build/store, campaign, mod filenames, states and priority order, expected vs actual behavior, reproducible steps and relevant [VMM CONTEXT 07] lines from kexengine.log. Remove personal paths and account details before sharing. No automatic telemetry or remote upload is included; feedback is voluntary.
 
