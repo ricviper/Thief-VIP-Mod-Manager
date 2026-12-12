@@ -1,37 +1,34 @@
-# VMM - VIP Mod Manager
+# VIP Mod Manager (VMM)
+### Para Thief: The Dark Project Remastered
 
-### For Thief: The Dark Project Remastered
+**Your mods. Your priorities. Your Thief.** Ferramenta independente, de código aberto, desenvolvida pelo Thief VIP Studio.
 
-Gerenciador de mods gratuito para Thief Remastered, com prioridade VIP para mods KPF, Fan Missions, traduções e recursos gráficos. [Página oficial na Oficina dos Guardiões](https://conselhodosguardioes.com.br/oficina/tvmm) | [Baixar a beta pública](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases/tag/v0.3.5-beta).
+[Baixar](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases) | [English](README.md) | [Workshop / Hard Links](WORKSHOP.md) | [Histórico de mudanças](CHANGELOG.md)
 
-**VMM for Thief Remastered** - seus mods, suas prioridades, seu Thief.
+## O que faz
 
-Ferramenta independente de codigo aberto para Windows, criada pelo Thief VIP Studio. O seletor nativo continua util para configuracoes globais. O VMM acrescenta perfis por campanha e a prioridade VIP, que permite sobrepor recursos internos das FMs sem reempacotar a campanha.
+Gerencia mods normais e VIP por campanha, incluindo traduções e substituições de recursos que precisam sobrepor arquivos internos de FMs. Crie um perfil padrão e perfis individuais, organize a prioridade, salve e aplique. O runtime sincroniza o perfil ao iniciar o menu principal e ao trocar de campanha.
 
-## Vantagens
-- Prioridade VIP para traducoes independentes, pacotes HD e substituicoes que precisam prevalecer sobre a FM.
-- Perfil individual por campanha e perfil padrao personalizavel, inicialmente sem mods comunitarios.
-- Mods modulares: ligar, desligar e ordenar cada KPF separadamente.
-- Importacao/exportacao de perfis e ModLists compartilhando configuracoes, nao arquivos do jogo.
-- Busca, atualizacao da lista e remocao de referencias ausentes.
-- Contador de capacidade: ate 255 bytes por cadeia e limite combinado conservador de 63 caminhos; contabiliza os perfis em conjunto.
-- Recursos oficiais separados e protegidos, interface em portugues, ingles, russo e chines simplificado.
-- Backup e restauracao da instalacao. Nenhum KPF original ou FM e redistribuido.
+Suporta Steam e GOG, importação das escolhas nativas, atualização do inventário, ModLists, quatro idiomas e memorização da edição e campanha selecionadas. A barra de capacidade foi removida, mas os limites conservadores internos permanecem. Os recursos oficiais são protegidos.
 
-## Instalar e usar
-1. Baixe o ZIP da release e extraia todos os arquivos em uma pasta gravavel.
-2. Abra o Thief pela Steam ao menos uma vez. Feche o jogo. Em Propriedades > Geral > Opcoes de inicializacao, acrescente -local sem remover os outros parametros.
-3. Abra Thief VIP Mod Manager.vbs. A ferramenta utiliza Windows PowerShell 5.1/WinForms.
-4. Escolha a campanha, configure Desligado, Ligado ou VIP e salve. Repita para as campanhas desejadas.
-5. Com o jogo fechado, clique Aplicar. Depois abra o jogo normalmente e escolha a campanha.
-6. Para desfazer a integracao, feche o jogo e use Configuracoes > Restaurar instalacao. Preserve os backups em %LOCALAPPDATA%\ThiefVIPPriorityManager.
+## Instalação
 
-## HDMod
-Um KPF HD independente preparado a partir dos arquivos da propria instalacao funcionou no teste do desenvolvedor somente como VIP. Respeite a estrutura interna dos recursos e use o ZIP com extensao KPF na pasta mods. O pacote nao acompanha recursos proprietarios. A prioridade VIP e necessaria neste caso testado, e a ordem entre VIPs importa.
+1. Baixe e extraia todo o ZIP em uma pasta gravável.
+2. Abra o jogo ao menos uma vez e feche-o.
+3. Na Steam, acrescente **-local** em Propriedades > Geral > Opções de inicialização. Na GOG, edite o campo Destino de um atalho do executável: "C:\Games\Thief The Dark Project Remastered\Thief1Remastered.exe" -local . O hífen é obrigatório; -skipmovies é opcional. Inicie pelo atalho configurado.
+4. Abra Thief VIP Mod Manager.vbs. A ferramenta utiliza Windows PowerShell 5.1 e WinForms; normalmente não exige instalação adicional no Windows 10/11.
+5. Escolha Steam ou GOG. Selecione um perfil e configure os mods como Desligado, Ligado ou VIP. Salve e repita para outras campanhas.
+6. Com o jogo fechado, clique em Aplicar. Abra Thief com -local.
+7. Para remover a integração, feche o jogo e use Configurações > Restaurar. Preserve os backups.
 
-## Beta e relatos
-Context 07 foi validado em campanhas reais na instalacao Steam de desenvolvimento. O primeiro uso e a restauracao da versao publica passaram por testes isolados de arquivos; ainda precisamos validar o primeiro uso em jogo limpo e outras combinacoes. GOG nao validado; integracao bloqueada. Pacotes oficiais ocultos permanecem protegidos. Outros gerenciadores de prioridade e menus locais personalizados nao devem coexistir nesta beta; o instalador bloqueia sobrescritas desconhecidas. Dependencias nativas ainda sao pesquisa.
+## Workshop
 
-Relate no GitHub Issues: versao do VMM, versao/loja do jogo, campanha, nomes e prioridades dos mods, passos, resultado esperado/observado, e trechos [VMM CONTEXT 07] do kexengine.log. Remova caminhos pessoais e dados de conta. Nao ha telemetria automatica.
+O VMM reconhece mods e campanhas do Workshop. Alguns mods, como a bússola TDS HUD, não funcionaram quando carregados diretamente do Workshop, mesmo com prioridade VIP. O Hard Link NTFS para a pasta local mods resolveu o caso testado sem duplicar os dados do arquivo. Consulte WORKSHOP.md para instruções. A criação e manutenção do vínculo ainda são manuais. O VMM oculta duplicatas vinculadas inativas; entradas ativas continuam visíveis para evitar esconder conflitos.
 
-From Taffers, for Taffers.
+## Beta e segurança
+
+Testes locais em Steam e GOG confirmaram a campanha original, Endless Rain, Black Parade, traduções, BONK, bússola e casos de prioridade HD. A comunidade poderá ampliar a validação. Steam e GOG podem compartilhar parâmetros e saves; os perfis VMM são separados, mas é necessário restaurar a integração anterior antes de assumir o mesmo INI com outra edição instalada. Use FMs ZIP/KPF com campaigninfo.json válido. Não há suporte para FMs descompactadas.
+
+Não substitui scripts locais desconhecidos silenciosamente. Não distribui arquivos do jogo nem possui telemetria. Dependências nativas e automação de Hard Links ainda não estão implementadas. Informe versão, edição/build, campanha, mods, passos de reprodução e trechos do kexengine.log ao relatar problemas, removendo informações pessoais.
+
+Licença MIT. Projeto independente, sem afiliação ou endosso da Nightdive Studios.

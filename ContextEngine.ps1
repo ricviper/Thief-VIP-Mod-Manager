@@ -1,12 +1,61 @@
-﻿# Dynamic contextual integration; Steam development validation only.
-function Get-ContextStatePath {Join-Path $env:LOCALAPPDATA 'ThiefVIPPriorityManager\context-test-Steam.json'}
+﻿# Exact SHA-256 of both Lua files from the published Brazilian VIP Bridge v1.0 ZIP.
+function Test-PublishedBridge([string]$game){
+    $lua=Join-Path $game 'local\menu\lua\modscript.lua'
+    $shim=Join-Path $game 'local\menu\lua\cdg_bridge.lua'
+    return ((Test-Path -LiteralPath $lua -PathType Leaf) -and (Test-Path -LiteralPath $shim -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $lua -Algorithm SHA256).Hash -eq 'EA2B33AEAF9387FABF72368FD7940BDE4D38E80FFD0DA4AF526DCE0921F6CE0A' -and
+        (Get-FileHash -LiteralPath $shim -Algorithm SHA256).Hash -eq '75108C452A85E3E8A1BB2822C43990DF1BCC22283FA54ED9089C1607E5581C84')
+}
+function Test-ContextInstalled($inventory,[string]$game){
+    try{
+        $sp=Get-ContextStatePath (Get-ContextEdition $inventory)
+        if(!(Test-Path -LiteralPath $sp)){return $false}
+        $state=Get-Content -LiteralPath $sp -Raw|ConvertFrom-Json
+        $lua=Join-Path $game 'local\menu\lua\modscript.lua'
+        return ($state.game -eq $game -and $state.config -eq $inventory.config -and $state.standalone -and
+            (Test-Path -LiteralPath $lua) -and (Get-FileHash -LiteralPath $lua).Hash -eq $state.runtimeHash)
+    }catch{return $false}
+}
+# Dynamic contextual integration; Steam development validation only.
+function Get-ContextEdition($inventory){
+    $edition=Meta-Value $inventory 'edition' 'Steam'
+    if($edition -notin 'Steam','GOG'){throw 'Invalid edition.'}
+    return $edition
+}
+function Get-ContextStatePath([ValidateSet('Steam','GOG')][string]$Edition='Steam'){
+    Join-Path $env:LOCALAPPDATA ('ThiefVIPPriorityManager\context-test-'+$Edition+'.json')
+}
+function Assert-ContextEditionConfig([string]$Edition,[string]$game,[string]$cfg){
+    if(!$cfg -or !(Test-Path -LiteralPath $cfg -PathType Leaf)){throw 'Select the correct cam_mod.ini after launching the game once.'}
+    $other=if($Edition -eq 'Steam'){'GOG'}else{'Steam'}
+    $otherState=Get-ContextStatePath $other
+    if(Test-Path -LiteralPath $otherState){
+        $o=Get-Content -LiteralPath $otherState -Raw|ConvertFrom-Json
+        if($o.config -ieq $cfg -and (Test-Path -LiteralPath (Join-Path $o.game 'Thief1Remastered.exe'))){
+            throw "Shared cam_mod.ini is owned by an active $other VMM installation. Restore that edition first."
+        }
+    }
+    if($Edition -eq 'GOG'){
+        if(!(Test-Path -LiteralPath (Join-Path $game 'Thief1Remastered.exe')) -or !@(Get-ChildItem -LiteralPath $game -Filter 'goggame-*.info' -File -ErrorAction SilentlyContinue).Count){throw 'GOG installation not verified. Select the actual GOG game folder.'}
+        $shared=Join-Path $env:USERPROFILE 'Saved Games\Nightdive Studios\Thief Remastered\cam_mod.ini'
+        if($cfg -ieq $shared){
+            $log=Join-Path (Split-Path $cfg -Parent) 'kexengine.log'
+            if(!(Test-Path -LiteralPath $log)){throw 'Launch GOG once and close it before applying to the shared config.'}
+            $needle=$game.TrimEnd('\')+'\'
+            $baseLine=Get-Content -LiteralPath $log -TotalCount 80|Where-Object {$_ -match 'LoadZipFile.*base\.kpf'}|Select-Object -First 1
+            if(!$baseLine -or $baseLine.IndexOf($needle,[StringComparison]::OrdinalIgnoreCase) -lt 0){throw 'Shared config was not verified against the last GOG session. Launch GOG and close it.'}
+        }
+    }
+}
 function Get-ContextPath($m){
+    if($m -and $m.id -match '^workshop:\d+$' -and (Meta-Value $m 'source' '') -eq 'Workshop'){return $m.id}
     if(!$m -or $m.file -notmatch '^[A-Za-z0-9_.-]+\.kpf$' -or $m.file -match '^\.' -or $m.id -ne $m.file.ToLowerInvariant()){throw "Nome de KPF ainda nao suportado: $($m.file)"}
     return ('kpf:/mods/'+[IO.Path]::GetFileNameWithoutExtension($m.file))
 }
 function Get-ContextManaged($inventory){
     foreach($m in $inventory.mods){
         if((Test-Protected $m) -or (Test-ConfigurableOfficial $m)){continue}
+        if($m.id -match '^workshop:\d+$' -and (Meta-Value $m 'source' '') -eq 'Workshop'){$m.id;continue}
         # Reject unsafe filenames when activated; do not register them just for being installed.
         if($m.file -match '^[A-Za-z0-9_.-]+\.kpf$' -and $m.file -notmatch '^\.' -and $m.id -eq $m.file.ToLowerInvariant()){$m.id}
     }
@@ -27,6 +76,7 @@ function Get-ContextPlan($p,$inventory){
     foreach($id in $p.states.Keys){
         if($p.states[$id] -notin 'off','normal','vip'){throw "Estado invalido: $id"}
         if($p.states[$id] -eq 'off'){continue}
+
         if(!$byId.ContainsKey($id)){throw "Mod ativo ausente: $id"}
         if(Test-Protected $byId[$id]){continue}
         if($id -notin $managed -and $id -notin $fixed){throw "Recurso protegido, oficial desativado ou nome nao suportado: $id"}
@@ -82,25 +132,44 @@ function Compile-Context($store,$inventory,[string]$template){
     $managed=@(Get-ContextRegistered $store $inventory)
     if(@($managed|Select-Object -Unique).Count -ne $managed.Count){throw 'Inventario duplicado.'}
     $def=Get-ContextPlan (Resolve-Profile $store $inventory '__default__') $inventory
-    $lines=@('-- Generated VMM TVMM 0.3.5-beta Context 07',('local vmm_managed = '+(Lua-Array @($managed|ForEach-Object {'kpf:/mods/'+[IO.Path]::GetFileNameWithoutExtension($_)}))),'local vmm_set = {}','for _, id in ipairs(vmm_managed) do vmm_set[id] = true end',('local vmm_default = '+(Context-PlanText $def)),'local vmm_plans = {')
+    $lookup=@{};foreach($m in $inventory.mods){$lookup[$m.id]=$m}
+    $lines=@('-- Generated VMM 0.3.7B-startup-test Context 07',('local vmm_managed = '+(Lua-Array @($managed|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),'local vmm_set = {}','for _, id in ipairs(vmm_managed) do vmm_set[id] = true end',('local vmm_default = '+(Context-PlanText $def)),'local vmm_plans = {')
     $keys=@{}
+    if((Get-ContextEdition $inventory) -eq 'GOG'){
+        $allAliases=@{}
+        foreach($c in $inventory.campaigns){
+            $a=if($c.source -eq 'Base'){@($c.title)}else{$f=[IO.Path]::GetFileName($c.path);$stem=[IO.Path]::GetFileNameWithoutExtension($f);@($f,('fms/'+$f),$stem,('fms/'+$stem))}
+            foreach($alias in $a){if($allAliases.ContainsKey($alias)){throw "Ambiguous GOG campaign alias: $alias"};$allAliases[$alias]=$true}
+        }
+    }
     foreach($c in $inventory.campaigns){
         if(!$store.profiles.ContainsKey($c.id)){continue}
         $plan=Get-ContextPlan (Resolve-Profile $store $inventory $c.id) $inventory
-        $aliases=if($c.source -eq 'Workshop'){@($c.id)}elseif($c.source -eq 'Base'){@($c.title)}else{$f=[IO.Path]::GetFileName($c.path);@($f,('fms/'+$f))}
+        $aliases=if($c.source -eq 'Workshop'){@($c.id)}elseif($c.source -eq 'Base'){@($c.title)}else{$f=[IO.Path]::GetFileName($c.path);$a=@($f,('fms/'+$f));if((Get-ContextEdition $inventory) -eq 'GOG'){$stem=[IO.Path]::GetFileNameWithoutExtension($f);$a+=@($stem,('fms/'+$stem))};$a}
         foreach($alias in $aliases){$key=$alias.ToLowerInvariant();if($keys.ContainsKey($key)){throw "Alias duplicado $key"};$keys[$key]=$true;$lines+=('['+(Lua-String $key)+'] = '+(Context-PlanText $plan)+',')}
     }
+    $lines+='}'
+    # Startup accepts only exact native aliases for discovered campaigns,
+    # including campaigns using the default profile.
+    $known=@{}
+    foreach($c in $inventory.campaigns){
+        $aliases=if($c.source -eq 'Workshop'){@($c.id)}elseif($c.source -eq 'Base'){@($c.title)}else{$f=[IO.Path]::GetFileName($c.path);$a=@($f,('fms/'+$f));if((Get-ContextEdition $inventory) -eq 'GOG'){$stem=[IO.Path]::GetFileNameWithoutExtension($f);$a+=@($stem,('fms/'+$stem))};$a}
+        foreach($alias in $aliases){$key=$alias.ToLowerInvariant();if($known.ContainsKey($key) -and $known[$key] -ne $c.id){throw "Ambiguous startup campaign alias: $key"};$known[$key]=$c.id}
+    }
+    $lines+='-- VMM context integration: native operations only, one apply per transition.'
+    $lines+='local vmm_known_campaigns = {'
+    foreach($key in @($known.Keys|Sort-Object)){$lines+=('['+(Lua-String $key)+'] = true,')}
     $lines+='}'
     return (($lines -join [char]10)+[char]10+(Get-Content -LiteralPath $template -Raw))
 }
 function Get-ContextPreviousOwned($inventory){
-    $sp=Get-ContextStatePath
+    $sp=Get-ContextStatePath (Get-ContextEdition $inventory)
     if(!(Test-Path -LiteralPath $sp)){return}
     $state=Get-Content -LiteralPath $sp -Raw|ConvertFrom-Json
     if($state.config -ne $inventory.config -or !$state.standalone){return}
     $path=Join-Path $state.game 'local\menu\lua\modscript.lua'
     if(!(Test-Path -LiteralPath $path) -or (Get-FileHash -LiteralPath $path).Hash -ne $state.runtimeHash){return}
-    $m=[regex]::Match([IO.File]::ReadAllText($path),'(?m)^local vmm_managed = \{((?:"kpf:/mods/[A-Za-z0-9_.-]+"(?:,"kpf:/mods/[A-Za-z0-9_.-]+")*)?)\}\r?$')
+    $m=[regex]::Match([IO.File]::ReadAllText($path),'(?m)^local vmm_managed = \{((?:"(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)"(?:,"(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)")*)?)\}\r?$')
     if(!$m.Success){return}
     foreach($entry in [regex]::Matches($m.Groups[1].Value,'"([^"]+)"')){Path-ModId $entry.Groups[1].Value}
 }
@@ -117,7 +186,7 @@ function Get-ContextPreserved($inventory,$managed){
         }
         if($id -notin $managed){
             if(!(Test-Protected $byId[$id]) -and !(Test-ConfigurableOfficial $byId[$id])){throw "Caminho nao suportado: $path"}
-            if($path -notmatch '^\*?kpf:/mods/[A-Za-z0-9_.-]+$' -or $seen.ContainsKey($id)){throw "Caminho nao seguro ou duplicado: $path"}
+            if($path -notmatch '^\*?(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)$' -or $seen.ContainsKey($id)){throw "Caminho nao seguro ou duplicado: $path"}
             $seen[$id]=$true
             $path
         }
@@ -125,9 +194,11 @@ function Get-ContextPreserved($inventory,$managed){
 }
 function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
     if(Get-Process -Name Thief1Remastered -ErrorAction SilentlyContinue){throw 'Feche o jogo.'}
-    if(Get-EngineState Steam){throw 'Runtime antigo instalado.'}
+    $edition=Get-ContextEdition $inventory
+    Assert-ContextEditionConfig $edition $game $inventory.config
+    if(Get-EngineState $edition){throw 'Runtime antigo instalado.'}
     $compiled=Compile-Context $store $inventory $template
-    $sp=Get-ContextStatePath
+    $sp=Get-ContextStatePath $edition
     $lua=Join-Path $game 'local\menu\lua\modscript.lua'
     $shim=Join-Path $game 'local\menu\lua\cdg_bridge.lua'
     $cfg=$inventory.config
@@ -135,6 +206,7 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
     $hadShim=Test-Path -LiteralPath $shim
     $current=if($hadLua){[IO.File]::ReadAllText($lua)}else{''}
     $fresh=$false
+    $replaceBridge=$false
     if(Test-Path -LiteralPath $sp){
         $state=Get-Content -LiteralPath $sp -Raw|ConvertFrom-Json
         if($state.game -ne $game -or $state.config -ne $cfg -or !$state.standalone){throw 'Installation mismatch.'}
@@ -143,16 +215,17 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
         elseif($hadShim){throw 'External helper detected.'}
         $backup=$state.backup
     }else{
-        if($hadShim -or ($hadLua -and $current.Trim() -ne '-- Mods can override this file')){throw 'Existing local mod runtime detected. Restore original menu scripts before applying TVMM.'}
+        $replaceBridge=Test-PublishedBridge $game
+        if(!$replaceBridge -and ($hadShim -or ($hadLua -and $current.Trim() -ne '-- Mods can override this file'))){throw 'Existing local mod runtime detected. Unknown runtime will not be overwritten by VMM.'}
         $menu=Join-Path $game 'local\menu'
         if(Test-Path -LiteralPath $menu){
             foreach($f in Get-ChildItem -LiteralPath $menu -Recurse -File){
-                if($f.FullName -ieq $lua){continue}
+                if($f.FullName -ieq $lua -or ($replaceBridge -and $f.FullName -ieq $shim)){continue}
                 if($f.Extension -in '.lua','.rml','.zip'){throw 'Custom local menu detected. Use a clean installation for this beta.'}
             }
         }
         $fresh=$true
-        $backup=Join-Path (Split-Path $sp -Parent) ('backup-context-Steam-'+[guid]::NewGuid().ToString('N'))
+        $backup=Join-Path (Split-Path $sp -Parent) ('backup-context-'+$edition+'-'+[guid]::NewGuid().ToString('N'))
     }
     $prefix=''
     $raw=[IO.File]::ReadAllText($cfg)
@@ -163,7 +236,7 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
     # Never discard an unknown registered path, external VIP resource or protected entry.
     $unmanaged=@(Get-ContextPreserved $inventory $managed)
     foreach($path in $baseline.vip){
-        if($path -notin './res','kpf:/ubermod'){throw "Prioridade externa ainda ativa; feche o jogo e revise: $path"}
+        if($path -notin './res','kpf:/ubermod' -and (Path-ModId $path) -notin $managed){throw "Prioridade externa ainda ativa; feche o jogo e revise: $path"}
     }
     # Final registered path count is checked after reducing the union.
     # Register only the union of mods active in at least one saved profile.
@@ -197,28 +270,32 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
         New-Item -ItemType Directory -Path $backup -Force|Out-Null
         Copy-Item -LiteralPath $cfg -Destination (Join-Path $backup 'cam_mod.ini')
         if($hadLua){Copy-Item -LiteralPath $lua -Destination $backup}
+        if($replaceBridge){Copy-Item -LiteralPath $shim -Destination $backup}
     }
     $oldState=if(Test-Path -LiteralPath $sp){[IO.File]::ReadAllText($sp)}else{''}
     try{
         New-Item -ItemType Directory -Path (Split-Path $lua -Parent) -Force|Out-Null
         Write-AtomicText $lua ($prefix+$compiled)
+        if($replaceBridge){Remove-Item -LiteralPath $shim -Force}
         Write-AtomicText $cfg $next
-        $shimHash=if($hadShim){(Get-FileHash -LiteralPath $shim).Hash}else{''}
+        $shimHash=if(Test-Path -LiteralPath $shim){(Get-FileHash -LiteralPath $shim).Hash}else{''}
         $state=@{game=$game;config=$cfg;backup=$backup;standalone=$true;runtimeHash=(Get-FileHash -LiteralPath $lua).Hash;shimHash=$shimHash}
         Write-AtomicText $sp ($state|ConvertTo-Json -Depth 4)
     }catch{
         if($hadLua){Write-AtomicText $lua $current}elseif(Test-Path -LiteralPath $lua){Remove-Item -LiteralPath $lua -Force}
+        if($replaceBridge -and !(Test-Path -LiteralPath $shim)){Copy-Item -LiteralPath (Join-Path $backup 'cdg_bridge.lua') -Destination $shim}
         Write-AtomicText $cfg $raw
         if($oldState){Write-AtomicText $sp $oldState}elseif(Test-Path -LiteralPath $sp){Remove-Item -LiteralPath $sp -Force}
         throw
     }
     return $state
 }
-function Restore-ContextTest {
+function Restore-ContextTest([ValidateSet('Steam','GOG')][string]$Edition='Steam') {
     if(Get-Process -Name Thief1Remastered -ErrorAction SilentlyContinue){throw 'Feche o jogo.'}
-    $sp=Get-ContextStatePath
+    $sp=Get-ContextStatePath $Edition
     if(!(Test-Path -LiteralPath $sp)){throw 'Teste contextual nao instalado.'}
     $state=Get-Content -LiteralPath $sp -Raw|ConvertFrom-Json
+    Assert-ContextEditionConfig $Edition $state.game $state.config
     $lua=Join-Path $state.game 'local\menu\lua\modscript.lua';$shim=Join-Path $state.game 'local\menu\lua\cdg_bridge.lua'
     if(!(Test-Path -LiteralPath $lua) -or (Get-FileHash -LiteralPath $lua).Hash -ne $state.runtimeHash){throw 'External runtime changed; no restore performed.'}
     if($state.shimHash){
@@ -238,4 +315,147 @@ function Restore-ContextTest {
     }
     Write-AtomicText $state.config $next
     Move-Item -LiteralPath $sp -Destination ($sp+'.restored-'+[guid]::NewGuid().ToString('N'))
+}
+# Read the exact published bridge once to seed editable profiles. No writes.
+function New-ObservedContextStore($inventory,[string]$game){
+    $store=New-Store
+    $store.default=New-NativeDefault $inventory
+    if(!(Test-PublishedBridge $game)){return $store}
+    $associations=@{}
+    foreach($c in $inventory.campaigns){
+        $suffix=''
+        if($c.id -match '^workshop:(\d+)$'){$suffix=$Matches[1]}
+        elseif($c.id -match '^local:([A-Za-z0-9_.-]+)\.(zip|kpf)$'){$suffix=$Matches[1].Replace('.','_')}
+        if(!$suffix){continue}
+        $ids=@(foreach($prefix in 'PTBR-CDG_','CDG_PTBR_'){
+            $stem=($prefix+$suffix).ToLowerInvariant()
+            if($stem -in $inventory.native -and @($inventory.mods|Where-Object id -eq ($stem+'.kpf')).Count){$stem+'.kpf'}
+        })
+        if($ids.Count){$associations[$c.id]=$ids}
+    }
+    # Scope recognized translation associations to the matching campaigns.
+    # Other native mods and their order remain as observed.
+    foreach($ids in $associations.Values){
+        foreach($id in $ids){Set-ModState $store.default $id 'off'}
+    }
+    Complete-NormalOrder $store.default $inventory
+    foreach($campaign in $associations.Keys){
+        $ids=@($associations[$campaign])
+        $profile=Copy-Profile $store.default
+        Set-ModState $profile $ids[0] 'vip'
+        # The old bridge promotes the first matching prefix; a legacy duplicate
+        # is not promoted. Preserve its native enabled state only in this FM.
+        foreach($id in @($ids|Select-Object -Skip 1)){Set-ModState $profile $id 'normal'}
+        Complete-NormalOrder $profile $inventory
+        $store.profiles[$campaign]=$profile
+    }
+    return $store
+}
+
+# Recover only generated, hash-verified applied plans. Never interpret arbitrary Lua.
+function Read-AppliedContextPlans([string]$game){
+    $path=Join-Path $game 'local\menu\lua\modscript.lua'
+    $lines=Get-Content -LiteralPath $path -Encoding UTF8
+    $plans=@{}
+    $pattern='^\{active=\{(?<active>(?:"(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)"(?:,"(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)")*)?)\},vip=\{(?<vip>(?:"(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)"(?:,"(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)")*)?)\}\}$'
+    foreach($line in $lines){
+        if($line -eq '-- VMM context integration: native operations only, one apply per transition.'){break}
+        $key='';$value=''
+        if($line -match '^local vmm_default = (.+)$'){$key='__default__';$value=$Matches[1]}
+        elseif($line -match '^\["([^"\\]+)"\] = (.+),$'){$key=$Matches[1];$value=$Matches[2]}
+        elseif($line -match '^\['){throw 'Unsupported applied profile alias.'}
+        if(!$key){continue}
+        if($value -notmatch $pattern -or $plans.ContainsKey($key)){throw 'Invalid applied profile declaration.'}
+        $activeText=$Matches['active'];$vipText=$Matches['vip']
+        $active=@([regex]::Matches($activeText,'"([^"]+)"')|ForEach-Object {Path-ModId $_.Groups[1].Value})
+        $vip=@([regex]::Matches($vipText,'"([^"]+)"')|ForEach-Object {Path-ModId $_.Groups[1].Value})
+        $plans[$key]=@{active=$active;vip=$vip}
+    }
+    if(!$plans.ContainsKey('__default__')){throw 'Applied default profile missing.'}
+    return $plans
+}
+function Get-AppliedModState($plan,[string]$id){
+    if($id -in $plan.vip){return 'vip'}
+    if($id -in $plan.active){return 'normal'}
+    return 'off'
+}
+function Get-AppliedCampaignAlias($campaign,$plans){
+    if($campaign.source -eq 'Workshop'){$aliases=@($campaign.id)}
+    elseif($campaign.source -eq 'Base'){$aliases=@($campaign.title)}
+    else{$f=[IO.Path]::GetFileName($campaign.path);$stem=[IO.Path]::GetFileNameWithoutExtension($f);$aliases=@($f,('fms/'+$f),$stem,('fms/'+$stem))}
+    foreach($a in $aliases){if($plans.ContainsKey($a)){return $a}}
+    return '__default__'
+}
+function Get-LastAppliedContext($inventory,[string]$game){
+    # Logs are session-local; reject logs older than the installed runtime or
+    # a failed/incomplete transition. A startup alone cannot identify a campaign.
+    $log=Join-Path (Split-Path $inventory.config -Parent) 'kexengine.log'
+    $lua=Join-Path $game 'local\menu\lua\modscript.lua'
+    if(!(Test-Path -LiteralPath $log)){return @{valid=$false;alias=''}}
+    if((Get-Item -LiteralPath $log).LastWriteTimeUtc -lt (Get-Item -LiteralPath $lua).LastWriteTimeUtc){return @{valid=$false;alias=''}}
+    $installed=$false;$attempt='';$confirmed=''
+    foreach($line in Get-Content -LiteralPath $log){
+        if($line -match '\[VMM CONTEXT 07\] installed\s*$'){$installed=$true;$attempt='';$confirmed='';continue}
+        if(!$installed){continue}
+        if($line -match '\[VMM CONTEXT 07\] campaign=(.+) profile=(?:individual|default)\s*$'){$attempt=$Matches[1];$confirmed='';continue}
+        if($line -match '\[VMM CONTEXT 07\] VIP (.+?) (?:(?:kpf:/mods/[A-Za-z0-9_.-]+|workshop:\d+)\+)*\./res\+kpf:/ubermod\s*$'){
+            if($Matches[1] -eq $attempt){$confirmed=$attempt}
+            continue
+        }
+        if($line -match '\[VMM CONTEXT 07\] (?:ERROR|VIP ERROR|STARTUP ERROR) '){$confirmed='';return @{valid=$false;alias=''}}
+    }
+    return @{valid=$installed;alias=$confirmed}
+}
+function Merge-NativeContextChanges($store,$inventory,[string]$game){
+    $result=@{count=0;skipped=0;changed=@()}
+    if(!$store.default -or !(Test-ContextInstalled $inventory $game)){return $result}
+    if(Get-Process -Name Thief1Remastered -ErrorAction SilentlyContinue){return $result}
+    $session=Get-LastAppliedContext $inventory $game
+    if(!$session.valid){return $result}
+    $plans=Read-AppliedContextPlans $game
+    $active=@($inventory.native|ForEach-Object {Convert-NativeModId $_})
+    $byId=@{};foreach($m in $inventory.mods){$byId[$m.id]=$m}
+    $targets=@(@{id='__default__';profile=$store.default;alias='__default__'})
+    foreach($c in $inventory.campaigns){
+        if($store.profiles.ContainsKey($c.id)){$targets+=@{id=$c.id;profile=$store.profiles[$c.id];alias=(Get-AppliedCampaignAlias $c $plans)}}
+    }
+    foreach($id in @(Get-ContextManaged $inventory)){
+        $actual=if($id -in $active){'normal'}else{'off'}
+        $states=@($plans.Values|ForEach-Object {Get-AppliedModState $_ $id}|Select-Object -Unique)
+        $activeStates=@($states|ForEach-Object {$_ -ne 'off'}|Select-Object -Unique)
+        # Common ON/OFF across all applied campaigns: a native toggle is global.
+        if($activeStates.Count -eq 1){
+            if(($actual -ne 'off') -eq [bool]$activeStates[0]){continue}
+            foreach($target in $targets){
+                $expected=Get-AppliedModState $plans[$target.alias] $id
+                $saved=if($target.profile.states.ContainsKey($id)){$target.profile.states[$id]}else{'off'}
+                # Three-way merge: never clobber a separate edit in the VMM.
+                if($saved -ne $expected){continue}
+                Set-ModState $target.profile $id $actual
+                Complete-NormalOrder $target.profile $inventory
+                $result.count++
+                if($id -notin $result.changed){$result.changed+= $id}
+            }
+            continue
+        }
+        # Context-dependent mod: only import into a proven last selected campaign.
+        if(!$session.alias){$result.skipped++;continue}
+        $context=@($inventory.campaigns|Where-Object {
+            if($_.source -eq 'Workshop'){$_.id -eq $session.alias}
+            elseif($_.source -eq 'Base'){$_.title -eq $session.alias}
+            else{$f=[IO.Path]::GetFileName($_.path);$session.alias -in $f,('fms/'+$f)}
+        })
+        if($context.Count -ne 1){$result.skipped++;continue}
+        $c=$context[0];$alias=Get-AppliedCampaignAlias $c $plans
+        $expected=Get-AppliedModState $plans[$alias] $id
+        if(($actual -ne 'off') -eq ($expected -ne 'off')){continue}
+        $profile=Resolve-Profile $store $inventory $c.id
+        if($profile.states[$id] -ne $expected){continue}
+        Set-ModState $profile $id $actual
+        Complete-NormalOrder $profile $inventory
+        $store.profiles[$c.id]=$profile
+        $result.count++
+        if($id -notin $result.changed){$result.changed+=$id}
+    }
+    return $result
 }

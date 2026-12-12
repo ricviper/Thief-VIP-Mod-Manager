@@ -3,7 +3,7 @@
 "@ | ConvertFrom-Json
 function Initialize-Language([string]$requested,[bool]$smoke){
     $script:langFile=Join-Path $env:LOCALAPPDATA 'ThiefVIPPriorityManager\ui-language.txt'
-    $script:lang='pt'
+    $script:lang= switch ((Get-UICulture).TwoLetterISOLanguageName) { 'pt' {'pt'} 'ru' {'ru'} 'zh' {'zh'} default {'en'} }
     if(Test-Path -LiteralPath $script:langFile){$script:lang=([IO.File]::ReadAllText($script:langFile)).Trim()}
     if($requested -in 'pt','en','ru','zh'){$script:lang=$requested}
     if($script:lang -notin 'pt','en','ru','zh'){$script:lang='pt'}
@@ -28,3 +28,14 @@ $script:translations|Add-Member -NotePropertyName 'Capacity near' -NotePropertyV
 $script:translations|Add-Member -NotePropertyName 'Capacity all profiles' -NotePropertyValue ([pscustomobject]@{pt='Todos os perfis · {0}/63 caminhos';en='All profiles · {0}/63 paths';ru='Все профили · {0}/63 путей';zh='所有配置 · {0}/63 路径'}) -Force
 $script:translations|Add-Member -NotePropertyName 'Capacity review' -NotePropertyValue ([pscustomobject]@{pt='Revise os perfis e caminhos do jogo.';en='Review profiles and game paths.';ru='Проверьте профили и пути.';zh='请检查配置和游戏路径。'}) -Force
 $script:translations|Add-Member -NotePropertyName 'Capacity detail' -NotePropertyValue ([pscustomobject]@{pt='Pior caso entre todos os perfis: mod_path {0}/255; VIP {1}/255; caminhos {2}/63.';en='Worst case across all profiles: mod_path {0}/255; VIP {1}/255; paths {2}/63.';ru='Максимум всех профилей: mod_path {0}/255; VIP {1}/255; пути {2}/63.';zh='所有配置的最大值：mod_path {0}/255；VIP {1}/255；路径 {2}/63。'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Reset default profile clean' -NotePropertyValue ([pscustomobject]@{pt='Restaurar o perfil padrão para apenas os recursos oficiais? Nada será aplicado ao jogo.';en='Reset the default profile to official resources only? Nothing will be applied to the game.';ru='Сбросить профиль до официальных ресурсов? Игра не будет изменена.';zh='将默认配置重置为仅官方资源？不会修改游戏。'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Default reset not applied' -NotePropertyValue ([pscustomobject]@{pt='Perfil padrão restaurado. Jogo inalterado.';en='Default profile reset. Game unchanged.';ru='Профиль сброшен. Игра не изменена.';zh='默认配置已重置，游戏未更改。'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Bridge preservada. Aplicar INI = teste normal; VIP nao aplicado.' -NotePropertyValue ([pscustomobject]@{pt='Ponte detectada. Jogo inalterado até Aplicar.';en='Bridge detected. Game unchanged until Apply.';ru='Мост обнаружен. Игра не изменится до применения.';zh='已检测到桥接。应用之前不会修改游戏。'}) -Force
+
+$script:translations|Add-Member -NotePropertyName 'Native changes imported' -NotePropertyValue ([pscustomobject]@{pt='{0} mod(s) atualizado(s) pelo jogo. Aplicar para sincronizar os perfis.';en='{0} mod(s) updated from the game. Apply to synchronize profiles.';ru='Модов обновлено из игры: {0}. Примените для синхронизации.';zh='已从游戏更新 {0} 个模组。应用以同步配置。'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Native context uncertain' -NotePropertyValue ([pscustomobject]@{pt='Perfis VIP preservados: campanha nativa não identificada.';en='VIP profiles retained: native campaign could not be identified.';ru='VIP-профили сохранены: кампания не определена.';zh='未能识别当前战役，已保留 VIP 配置。'}) -Force
+
+$script:translations|Add-Member -NotePropertyName 'Choose edition' -NotePropertyValue ([pscustomobject]@{pt='Escolha a edição';en='Choose edition';ru='Выберите издание';zh='选择版本'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Choose edition prompt' -NotePropertyValue ([pscustomobject]@{pt='Qual edição do Thief você utiliza?';en='Which Thief edition do you use?';ru='Какое издание Thief вы используете?';zh='您使用哪个版本的 Thief？'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Remember edition' -NotePropertyValue ([pscustomobject]@{pt='Sua escolha será lembrada. Você pode trocar depois.';en='Your choice is remembered. You can switch later.';ru='Выбор будет сохранён. Его можно изменить.';zh='将记住您的选择，之后可以切换。'}) -Force
+$script:translations|Add-Member -NotePropertyName 'Applied and saved' -NotePropertyValue ([pscustomobject]@{pt='Aplicado e salvo!';en='Applied and saved!';ru='Применено и сохранено!';zh='已应用并保存！'}) -Force

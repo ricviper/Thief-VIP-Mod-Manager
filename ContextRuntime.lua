@@ -41,7 +41,7 @@ do
         for _, id in ipairs(plan.vip) do
             local row = rows[id]
             if not row or not row.enabled then error("VIP not mounted " .. id) end
-            if not row.raw:match("^kpf:/mods/[A-Za-z0-9_.%-]+$") then error("unsafe VIP path " .. row.raw) end
+            if not row.raw:match("^kpf:/mods/[A-Za-z0-9_.%-]+$") and not row.raw:match("^workshop:%d+$") then error("unsafe VIP path " .. row.raw) end
             vip[#vip+1] = row.raw
         end
         vip[#vip+1] = "./res"
@@ -105,10 +105,56 @@ do
         else log("already correct") end
         promote(name)
     end
+    -- The native campaigns model exposes selected_campaign.name. Read it
+    -- before user interaction, without selecting or loading a campaign.
+    local function startup_name(doc)
+        local parent = doc:QuerySelector("body") or doc
+        local host
+        local ok, value = pcall(function()
+            host = parent:AppendChild(doc:CreateElement("div"))
+            host:SetAttribute("style", "position:absolute;left:-10000px;width:1px;height:1px;")
+            host.inner_rml = '<div data-model="campaigns"><span data-attr-fmname="selected_campaign.name"></span></div>'
+            rmlui.contexts.main:Update()
+            local rows = host:GetElementsByTagName("span") or {}
+            local row = rows[1]
+            local name = row and row.attributes.fmname
+            if type(name) == "string" and name ~= "" then return name end
+            return nil
+        end)
+        if host then pcall(function() parent:RemoveChild(host) end) end
+        if not ok then error(value) end
+        return value
+    end
+    local function startup(doc)
+        if busy or thief._vmm_startup07_done then return end
+        if not doc or not doc:QuerySelector("main_campaign") then return end
+        -- Mark before any native operations; mods_apply may reload documents.
+        thief._vmm_startup07_done = true
+        busy = true
+        local ok, err = pcall(function()
+            local name = startup_name(doc)
+            if not name then
+                thief.build_campaign_list()
+                name = startup_name(doc)
+            end
+            if not name then error("active campaign unavailable") end
+            local n = name:lower()
+            if not vmm_known_campaigns[n] then error("unrecognized startup campaign " .. n) end
+            log("startup campaign=" .. n)
+            sync(name)
+            log("startup complete " .. n)
+        end)
+        busy = false
+        if not ok then
+            pcall(function() kex.execute("set uber_mod_path ./res+kpf:/ubermod") end)
+            log("STARTUP ERROR " .. tostring(err))
+        end
+    end
     if thief and not thief._vmm_context06 then
         local original = thief.select_campaign
         thief.select_campaign = function(name)
             local result = original(name)
+            thief._vmm_startup07_done = true
             if not busy then
                 busy = true
                 local ok, err = pcall(sync, name)
@@ -123,5 +169,16 @@ do
         end
         thief._vmm_context06 = true
         log("installed")
+    end
+    -- main.lua is loaded before modscript.lua by the native main menu.
+    -- Wrap its on_show only once per main table; leave extras untouched.
+    if thief and main and type(main.on_show) == "function" and not main._vmm_startup07_hook then
+        local original_show = main.on_show
+        main.on_show = function(doc)
+            local result = original_show(doc)
+            startup(doc)
+            return result
+        end
+        main._vmm_startup07_hook = true
     end
 end

@@ -1,4 +1,4 @@
-﻿param([switch]$SmokeTest,[switch]$ContextTest,[string]$Language='')
+﻿param([switch]$SmokeTest,[switch]$ContextTest,[string]$Language='',[ValidateSet('Steam','GOG')][string]$SmokeEdition='Steam')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Core.ps1')
 . (Join-Path $PSScriptRoot 'Engine.ps1')
@@ -10,6 +10,34 @@ Add-Type -Path @((Join-Path $PSScriptRoot 'RoundedButton.cs'),(Join-Path $PSScri
 [Windows.Forms.Application]::EnableVisualStyles()
 . (Join-Path $PSScriptRoot 'UI-Languages.ps1')
 Initialize-Language $Language $SmokeTest
+. (Join-Path $PSScriptRoot 'UiPreferences.ps1')
+Add-Type -Path (Join-Path $PSScriptRoot 'LinkedFiles.cs')
+$script:uiPrefsPath=Join-Path $env:LOCALAPPDATA 'ThiefVIPPriorityManager\ui-preferences.json'
+$script:uiPrefs=Read-UiPreferences $script:uiPrefsPath
+$script:linkedWorkshop=@{}
+function Save-UiPreference([string]$edition,[string]$campaign=''){
+    if($SmokeTest){return}
+    $changed=$script:uiPrefs.edition -ne $edition
+    $script:uiPrefs.edition=$edition
+    if($campaign -and $script:uiPrefs.campaigns[$edition] -ne $campaign){$script:uiPrefs.campaigns[$edition]=$campaign;$changed=$true}
+    if($changed -or !(Test-Path -LiteralPath $script:uiPrefsPath)){try{Write-Store $script:uiPrefs $script:uiPrefsPath}catch{Write-Warning ('UI preference not saved: '+$_)}}
+}
+function Choose-FirstEdition {
+    $d=New-Object Windows.Forms.Form
+    $d.Text=T 'Choose edition';$d.ClientSize=[Drawing.Size]::new(410,172);$d.FormBorderStyle='FixedDialog'
+    $d.StartPosition='CenterScreen';$d.MaximizeBox=$false;$d.MinimizeBox=$false
+    $d.BackColor=[Drawing.Color]::FromArgb(24,24,24);$d.ForeColor=[Drawing.Color]::Gainsboro;$d.Font=[Drawing.Font]::new('Segoe UI',10)
+    $l=New-Object Windows.Forms.Label;$l.Text=T 'Choose edition prompt';$l.Location=[Drawing.Point]::new(20,16);$l.Size=[Drawing.Size]::new(370,44);$d.Controls.Add($l)
+    $note=New-Object Windows.Forms.Label;$note.Text=T 'Remember edition';$note.Location=[Drawing.Point]::new(20,125);$note.Size=[Drawing.Size]::new(370,35);$d.Controls.Add($note)
+    $i=0
+    foreach($e in 'Steam','GOG'){
+        $btn=New-Object Windows.Forms.Button;$btn.Text=$e;$btn.Tag=$e;$btn.FlatStyle='Flat';$btn.BackColor=[Drawing.Color]::FromArgb(41,41,41)
+        $btn.Location=[Drawing.Point]::new((20+190*$i),65);$btn.Size=[Drawing.Size]::new(180,44)
+        $btn.Add_Click({param($sender,$eventArgs);$owner=$sender.FindForm();$owner.Tag=[string]$sender.Tag;$owner.DialogResult='OK';$owner.Close()})
+        $d.Controls.Add($btn);$i++
+    }
+    try{if($d.ShowDialog() -eq 'OK'){return [string]$d.Tag};return ''}finally{$d.Dispose()}
+}
 Add-Type -Path (Join-Path $PSScriptRoot 'ClassicFonts.cs') -ReferencedAssemblies System.Drawing
 $fontRoots=@((Join-Path $PSScriptRoot 'fonts'))
 foreach($fontFile in 'cinzel_regular.otf','carleton.ttf','JosefinSans-Regular.ttf','RobotoMono-Regular.ttf'){
@@ -22,14 +50,16 @@ function Section-Font([float]$size){return [Drawing.Font]::new($uiFallback,$size
 $logoFont=[VmmUI.ClassicFonts]::Get('Cinzel',27,'Georgia')
 $logoSubFont=[VmmUI.ClassicFonts]::Get('Cinzel',16,'Georgia')
 $monoFont=[VmmUI.ClassicFonts]::Get('Roboto Mono',9,'Consolas')
-$script:edition='Steam'
+$script:edition=if($SmokeTest){$SmokeEdition}elseif($script:uiPrefs.edition){$script:uiPrefs.edition}else{Choose-FirstEdition}
+if(!$script:edition){exit 0}
+Save-UiPreference $script:edition
 $script:configPath=''
 $script:sortCol=0
 $script:sortDesc=$false
-$script:game=Find-Game Steam
+$script:game=Find-Game $script:edition
 $script:template=Join-Path $PSScriptRoot 'Runtime.lua'
-$script:storePath=Join-Path $env:LOCALAPPDATA 'ThiefVIPPriorityManager\profiles-v1.json'
-if($ContextTest){$script:storePath=Join-Path $env:LOCALAPPDATA 'ThiefVIPPriorityManager\context-profiles-Steam.json'}
+$script:storePath=Join-Path $env:LOCALAPPDATA $(if($script:edition -eq 'Steam'){'ThiefVIPPriorityManager\profiles-v1.json'}else{'ThiefVIPPriorityManager\profiles-gog-v1.json'})
+if($ContextTest){$script:storePath=Join-Path $env:LOCALAPPDATA ('ThiefVIPPriorityManager\context-profiles-'+$script:edition+'.json')}
 $script:store=New-Store
 $script:dirty=$false
 $script:busy=$false
@@ -44,7 +74,7 @@ $gold=[Drawing.Color]::FromArgb(201,167,88)
 $cream=[Drawing.Color]::FromArgb(236,236,236)
 $muted=[Drawing.Color]::FromArgb(161,161,161)
 function Confirm-Action([string]$message){
-    return [Windows.Forms.MessageBox]::Show($message,'Thief VIP Priority Manager','YesNo','Warning') -eq 'Yes'
+    return [Windows.Forms.MessageBox]::Show($message,'VMM','YesNo','Warning') -eq 'Yes'
 }
 function Notify-Error($e,[switch]$Critical){
     if($Critical -or !$status){[void][Windows.Forms.MessageBox]::Show([string]$e,(T 'Erro'),'OK','Error')}
@@ -59,7 +89,7 @@ if(Test-Path -LiteralPath $script:storePath){
     }
 }
 $form=New-Object Windows.Forms.Form
-$form.Text=if($ContextTest){'VIP Mod Manager | v0.3.5 BETA'}else{'VIP Mod Manager | v0.3.2 experimental'}
+$form.Text=if($ContextTest){'VIP Mod Manager | v0.3.7 Beta'}else{'VIP Mod Manager | v0.3.2 experimental'}
 $form.ClientSize=New-Object Drawing.Size(1120,744)
 $form.MinimumSize=New-Object Drawing.Size(1136,783)
 $form.StartPosition='CenterScreen'
@@ -87,10 +117,10 @@ function Btn([string]$txt,$x,$y,$w,$h,$action,[bool]$primary=$false){
 $logo=Label 'THIEF VIP' 20 8 420 42 $gold 27;$logo.Font=$logoFont
 $logoSub=Label 'MOD MANAGER' 22 47 450 25 $cream 16;$logoSub.Font=$logoSubFont
 $slogan=Label 'Your mods. Your priorities. Your Thief.' 22 73 500 19 $muted 9;$slogan.Font=[VmmUI.ClassicFonts]::Get('Josefin Sans',10,$uiFallback)
-[void](Label 'v0.3.5 | BETA' 875 30 137 25 $muted 9)
+[void](Label 'v0.3.7 | BETA' 875 30 137 25 $muted 9)
 $editionBox=New-Object VmmUI.DarkCombo
 $editionBox.DropDownStyle='DropDownList';$editionBox.BackColor=$listSurface;$editionBox.ForeColor=$cream
-[void]$editionBox.Items.Add('Steam');[void]$editionBox.Items.Add('GOG');$editionBox.SelectedIndex=0
+[void]$editionBox.Items.Add('Steam');[void]$editionBox.Items.Add('GOG');$editionBox.SelectedItem=$script:edition
 $editionBox=Put $editionBox 22 102 92 32
 $pathLabel=Label (T 'Pasta do jogo: procurando...') 122 109 976 25 $muted 9;$pathLabel.AutoEllipsis=$true
 $pick=Btn (T 'Localizar jogo') 885 110 105 32 {Select-Game}
@@ -99,7 +129,7 @@ $scan=Btn (T 'Atualizar') 582 208 130 30 {Reload-Inventory}
 $combo=New-Object VmmUI.DarkCombo
 $combo.DropDownStyle='DropDownList';$combo.BackColor=$listSurface;$combo.ForeColor=$cream
 $combo=Put $combo 150 140 475 32
-$countLabel=Label '' 770 152 328 26 $muted
+
 $installedTitle=Label (T 'MODS INSTALADOS') 22 181 600 25 $gold 12;$installedTitle.Font=Section-Font 10
 $activeTitle=Label (T 'MODS ATIVOS - maior prioridade no topo') 735 181 365 25 $gold 12;$activeTitle.Font=Section-Font 10
 $list=New-Object VmmUI.PriorityList;$list.FullGoldVip=$false;$list.ColumnFileFont=$monoFont
@@ -155,19 +185,45 @@ $install=Btn (T 'Aplicar') 957 635 141 38 {Install-Current} $true
 $restore=Btn (T 'Restaurar') 966 631 132 38 {Restore-CurrentEngine}
 $read=Btn (T 'Ler VIP atual') 770 148 132 32 {Read-CurrentVIP}
 $cfgBtn=Btn (T 'Config. INI') 910 148 90 32 {Select-Config}
-$countLabel.Location=[Drawing.Point]::new(635,688);$countLabel.Size=[Drawing.Size]::new(463,22);$countLabel.TextAlign='MiddleRight';$countLabel.Font=Ui-Font 9
-$capacityTrack=New-Object Windows.Forms.Panel;$capacityTrack.BackColor=[Drawing.Color]::FromArgb(55,55,55);[void](Put $capacityTrack 635 712 463 8)
-$capacityFill=New-Object Windows.Forms.Panel;[void](Put $capacityFill 0 0 0 8 $capacityTrack)
-$capacityNote=Label '' 635 723 463 19 $muted 8;$capacityNote.TextAlign='MiddleRight';$capacityNote.AutoEllipsis=$true
 $script:capacity=$null
 $status=Label (T 'Perfis locais. Nenhuma regra sera aplicada ao jogo.') 22 696 605 35 $muted
 $status.AutoEllipsis=$true
+# Restore the golden central toast from the original 0.3.3 UI.
+$toast=New-Object Windows.Forms.Label
+$toast.TextAlign='MiddleCenter';$toast.BackColor=$gold;$toast.ForeColor=$dark
+$toast.Font=[Drawing.Font]::new('Segoe UI',13,[Drawing.FontStyle]::Bold)
+$toast=Put $toast 465 322 190 100
+$toast.Visible=$false
+$toastTimer=New-Object Windows.Forms.Timer
+$toastTimer.Interval=2500
+$toastTimer.Add_Tick({$toastTimer.Stop();$toast.Hide()})
+function Hide-Toast {$toastTimer.Stop();$toast.Hide()}
+function Center-Toast {
+    $toast.Left=[int](($form.ClientSize.Width-$toast.Width)/2)
+    $toast.Top=[int](($form.ClientSize.Height-$toast.Height)/2)
+}
+$form.Add_Resize({Center-Toast})
+$form.Add_Disposed({$toastTimer.Stop();$toastTimer.Dispose()})
+function Show-Toast([string]$message){
+    $toastTimer.Stop()
+    $toast.Text=([string][char]0x2713)+[Environment]::NewLine+$message
+    $width=[Windows.Forms.TextRenderer]::MeasureText($message,$toast.Font).Width+28
+    $toast.Width=[Math]::Min([Math]::Max(180,$width),$form.ClientSize.Width-30)
+    $toast.Height=100
+    Center-Toast
+    $toast.Show();$toast.BringToFront();$toastTimer.Start()
+}
 function Set-Status([string]$text,[string]$level='info'){
+    if($level -ne 'success'){Hide-Toast}
     $status.Text=$text
     $status.ForeColor=switch($level){'success'{[Drawing.Color]::FromArgb(128,183,149)} 'warning'{$gold} 'error'{[Drawing.Color]::FromArgb(219,133,133)} default{$muted}}
     $tip.SetToolTip($status,$text)
 }
-function Show-Saved {Set-Status (T 'SALVO!') 'success'}
+function Show-Saved {Set-Status (T 'SALVO!') 'success';Show-Toast (T 'SALVO!')}
+function Show-Applied {
+    Set-Status (T 'Perfis contextuais aplicados. Abra o Thief.') 'success'
+    Show-Toast (T 'Applied and saved')
+}
 function Write-UiLog([string]$message){
     if($SmokeTest){return}
     try{
@@ -198,9 +254,8 @@ function Update-ContextButtons {
 }
 function Update-Capacity {
     $script:capacity=$null
-    $countLabel.Text='mod_path / 255';$countLabel.ForeColor=$muted;$capacityFill.Width=0
-    $capacityNote.Text=T 'Capacity unavailable';$capacityNote.ForeColor=$muted
-    if(!$ContextTest -or $script:edition -ne 'Steam' -or !$script:p -or !$script:inventory -or !$script:inventory.config){return}
+
+    if(!$ContextTest -or !$script:p -or !$script:inventory -or !$script:inventory.config){return}
     try{
         $candidate=New-Store
         if($script:store.default){$candidate.default=Copy-Profile $script:store.default}
@@ -236,17 +291,7 @@ function Update-Capacity {
             $paths=[Math]::Max($paths,($chain.Count+$vipPaths.Count))
         }
         $script:capacity=@{normal=$n;vip=$vmax;paths=$paths}
-        $countLabel.Text="mod_path $n/255   |   VIP $vmax/255"
-        $ratio=[Math]::Max(($n/255.0),[Math]::Max(($vmax/255.0),($paths/63.0)))
-        $capacityFill.Width=[int][Math]::Round($capacityTrack.Width*[Math]::Min(1,$ratio))
-        $color=[Drawing.Color]::FromArgb(88,164,119)
-        $capacityNote.Text=(T 'Capacity all profiles') -f $paths
-        if($ratio -gt 1){$color=[Drawing.Color]::FromArgb(219,133,133);$capacityNote.Text=T 'Capacity exceeded';$capacityNote.ForeColor=$color}
-        elseif($ratio -ge 0.8){$color=$gold;$capacityNote.Text=T 'Capacity near';$capacityNote.ForeColor=$color}
-        $capacityFill.BackColor=$color;$countLabel.ForeColor=$color
-        $detail=(T 'Capacity detail') -f $n,$vmax,$paths
-        foreach($ctl in @($countLabel,$capacityTrack,$capacityFill,$capacityNote)){$tip.SetToolTip($ctl,$detail)}
-    }catch{$capacityNote.Text=T 'Capacity review';$capacityNote.ForeColor=$gold;$tip.SetToolTip($capacityNote,[string]$_)}
+    }catch{$script:capacity=$null;Write-UiLog ([string]$_)}
 }
 function Paint-Profile {
     $list.BeginUpdate();$queue.BeginUpdate();$official.BeginUpdate()
@@ -269,10 +314,11 @@ function Paint-Profile {
             return [string]$mod.title
         };Descending=$script:sortDesc},title)
         foreach($m in $sorted){
+            if(Test-UiHideLinkedWorkshop $m.id $script:linkedWorkshop $script:p $script:store $script:inventory){continue}
             if((Test-Protected $m) -or (Test-ConfigurableOfficial $m)){
                 $protected=Test-Protected $m
                 $kind=if($protected){T 'Essencial protegido'}elseif($ContextTest){T 'Official fixed test'}else{T 'Official configurable'}
-                $state=if($protected){if($script:inventory.native -contains [IO.Path]::GetFileNameWithoutExtension($m.id)){'normal'}else{'off'}}else{$script:p.states[$m.id]}
+                $state=if($protected){if($script:inventory.native -contains (Get-NativeModKey $m.id)){'normal'}else{'off'}}else{$script:p.states[$m.id]}
                 $label=switch($state){'vip'{'VIP'} 'normal'{T 'Ligado'} default{T 'Desligado'}}
                 $o=New-Object Windows.Forms.ListViewItem($m.title);$o.Tag=$m.id;$o.ForeColor=$cream;$o.BackColor=$listSurface;$o.UseItemStyleForSubItems=$true
                 $o.ToolTipText=$m.file
@@ -288,7 +334,7 @@ function Paint-Profile {
             if(Test-Protected $m){$title+=' [oculto]'}
             $item=New-Object Windows.Forms.ListViewItem($title)
             $item.Tag=$m.id;$item.ForeColor=$cream
-            [void]$item.SubItems.Add($label);[void]$item.SubItems.Add($m.file)
+            [void]$item.SubItems.Add($label);[void]$item.SubItems.Add($(if($m.id -match '^workshop:\d+$'){$m.file+' [Workshop]'}else{$m.file}))
             if($state -eq 'vip'){$item.ForeColor=$gold}
             elseif($state -eq 'off'){$item.ForeColor=$muted};if($latinUI){$item.UseItemStyleForSubItems=$false;foreach($sub in $item.SubItems){$sub.ForeColor=$item.ForeColor;$sub.BackColor=$listSurface};$item.SubItems[2].Font=$monoFont}
             [void]$list.Items.Add($item)
@@ -316,16 +362,18 @@ function Load-Current {
     if($combo.SelectedIndex -lt 0){$script:p=$null;Paint-Profile;return}
     $script:current=$combo.SelectedIndex
     $id=(Get-CurrentCampaignId)
-    $script:p=Resolve-Profile $script:store $script:inventory $id;$reset.Enabled=($id -ne '__default__')
+    $script:p=Resolve-Profile $script:store $script:inventory $id;$reset.Enabled=[bool]$script:p
     $script:dirty=$false;Paint-Profile
+    Save-UiPreference $script:edition $id
     $state=Get-EngineState $script:edition
-    $origin=if($ContextTest -and $script:edition -eq 'Steam' -and (Test-Path -LiteralPath (Get-ContextStatePath))){T 'Integracao instalada - experimental.'}elseif($state){(T 'Integracao instalada - experimental.')}elseif($script:inventory.bridge.known){(T 'Bridge preservada. Aplicar INI = teste normal; VIP nao aplicado.')}else{(T 'Perfil local. Aplicar INI = teste normal; VIP nao aplicado.')}
+    $origin=if($ContextTest -and (Test-ContextInstalled $script:inventory $script:game)){T 'Integracao instalada - experimental.'}elseif($state){(T 'Integracao instalada - experimental.')}elseif($script:inventory.bridge.known){(T 'Bridge preservada. Aplicar INI = teste normal; VIP nao aplicado.')}else{(T 'Perfil local. Aplicar INI = teste normal; VIP nao aplicado.')}
     if($script:store.profiles.ContainsKey($id)){$origin=(T 'Perfil individual.')+' '+$origin}elseif($script:store.default){$origin=(T 'Perfil padrao.')+' '+$origin};Set-Status $origin
 }
 function Reload-Inventory {
     if(!(Can-Discard)){return}
     try{
         if(!$script:game){return}
+        if($ContextTest){Initialize-LocalDirectory $script:game}
         $new=Get-Inventory $script:game $script:edition $script:configPath
         $engineState=Get-EngineState $script:edition
         if($engineState -and $engineState.game -eq $script:game){$snap=Read-LoadPaths (Join-Path $engineState.backup 'cam_mod.ini');$new.native=@($snap.native);$new.bridge.known=[bool]$engineState.bridgeKnown}
@@ -349,31 +397,27 @@ function Reload-Inventory {
                 }
             }
             if($capture){
-                $script:store.default=New-OfficialDefault $capture
-                if(!$SmokeTest){
-                    $captureDir=Join-Path (Split-Path $script:storePath -Parent) ('initial-default-'+$script:edition+'-'+[guid]::NewGuid().ToString('N'))
-                    New-Item -ItemType Directory -Path $captureDir|Out-Null
-                    if(Test-Path -LiteralPath $script:storePath){Copy-Item -LiteralPath $script:storePath -Destination $captureDir}
-                    Copy-Item -LiteralPath $new.config -Destination (Join-Path $captureDir 'observed-cam_mod.ini')
-                    Write-AtomicText (Join-Path $captureDir 'captured-default.json') ($script:store.default|ConvertTo-Json -Depth 12)
-                    Write-Store $script:store $script:storePath
-                }
+                if($ContextTest){$script:store=New-ObservedContextStore $capture $script:game}else{$script:store.default=New-NativeDefault $capture}
+
             }
         }
+        $nativeMerge=@{count=0;skipped=0}
+        if($ContextTest){$nativeMerge=Merge-NativeContextChanges $script:store $new $script:game}
         $previous=$null
         if($script:inventory -and $script:current -ge 0){$previous=(Get-CurrentCampaignId)}
-        $script:inventory=$new;$script:busy=$true
-        $combo.Items.Clear();[void]$combo.Items.Add((T 'Perfil padrao'));$index=1;$target=1;if($previous -eq '__default__'){$target=0}
-        foreach($c in $new.campaigns){
-            [void]$combo.Items.Add("$($c.title) [$($c.source)]")
-            if($c.id -eq $previous -or (!$previous -and $c.id -eq 'base:thiefee.kpf')){$target=$index};$index++
-        }
+        if(!$previous){$previous=$script:uiPrefs.campaigns[$script:edition]}
+        $script:inventory=$new;$script:linkedWorkshop=Get-UiLinkedWorkshop $new;$script:busy=$true
+        $combo.Items.Clear();[void]$combo.Items.Add((T 'Perfil padrao'))
+        $target=Get-UiCampaignIndex $new.campaigns $previous
+        foreach($c in $new.campaigns){[void]$combo.Items.Add("$($c.title) [$($c.source)]")}
         $script:current=-1
         if($combo.Items.Count){$combo.SelectedIndex=[Math]::Min($target,$combo.Items.Count-1)}
         $pathLabel.Text=$script:game
         $script:dirty=$false
         Load-Current
         if(!$combo.Items.Count){Set-Status (T 'Nenhuma campanha encontrada.')}
+        elseif($nativeMerge.count -gt 0){Set-Status ((T 'Native changes imported') -f ($nativeMerge.changed.Count)) 'warning'}
+        elseif($nativeMerge.skipped -gt 0){Set-Status (T 'Native context uncertain') 'warning'}
     }catch{Notify-Error $_}finally{$script:busy=$false}
 }
 function Select-Game {
@@ -399,6 +443,7 @@ function Change-State([string]$state){
     if(!$m){
         if($state -ne 'off' -or $script:p.states[$id] -notin 'normal','vip' -or $id -in 'thiefee.kpf','ttm_hd.kpf','t1rsfx.kpf','t1fixed.kpf'){return}
     }elseif((Test-Protected $m) -or ($ContextTest -and (Test-ConfigurableOfficial $m))){return}
+
     Set-ModState $script:p $id $state
     Complete-NormalOrder $script:p $script:inventory
     $script:dirty=$true;Paint-Profile;Set-Status (T 'Alteracoes nao salvas.')
@@ -411,19 +456,23 @@ function Shift-Queue([int]$delta){
     $id=$queue.SelectedItems[0].Tag
     if(Move-Active $script:p $id $delta){$script:dirty=$true;Paint-Profile;Select-QueueId $id;Set-Status (T 'Prioridade alterada - salve a campanha.')}
 }
-function Reset-Current {if((Get-CurrentCampaignId) -eq '__default__'){return}
+function Reset-Current {
     if(!$script:p -or !$script:store.default){Set-Status (T 'Perfil padrao ainda nao capturado.');return}
-    if(!(Confirm-Action (T 'Remover a personalizacao desta campanha e voltar ao perfil padrao salvo?'))){return}
+    $current=Get-CurrentCampaignId
+    if(!$current){return}
+    $global=$current -eq '__default__'
+    $message=if($global){T 'Reset default profile clean'}else{T 'Remover a personalizacao desta campanha e voltar ao perfil padrao salvo?'}
+    if(!(Confirm-Action $message)){return}
     try{
-        $next=New-Store;$next.default=Copy-Profile $script:store.default
-        $current=(Get-CurrentCampaignId)
+        $next=New-Store
+        $next.default=if($global){New-OfficialDefault $script:inventory}else{Copy-Profile $script:store.default}
         foreach($id in $script:store.profiles.Keys){if($id -ne $current){$next.profiles[$id]=Copy-Profile $script:store.profiles[$id]}}
         Write-Store $next $script:storePath
         $script:store=$next;Load-Current;Show-Saved
-        Set-Status (T 'Perfil individual removido. Campanha usa o padrao.') 'success'
+        if($global){Set-Status (T 'Default reset not applied') 'success'}else{Set-Status (T 'Perfil individual removido. Campanha usa o padrao.') 'success'}
     }catch{Notify-Error $_}
 }
-function Commit-Profile([bool]$all){
+function Commit-Profile([bool]$all,[switch]$SilentToast){
     if(!$script:p){return}
     if($all -and !(Confirm-Action (T 'Substituir TODOS os perfis individuais pelo atual? Ele sera o padrao tambem para novas campanhas.'))){return}
     try{
@@ -436,7 +485,7 @@ function Commit-Profile([bool]$all){
         Write-Store $next $script:storePath
         $script:store=$next;$script:dirty=$false
         Update-Capacity
-        Show-Saved
+        if(!$SilentToast){Show-Saved}
         if($all){Set-Status (T 'Perfil global salvo para todas as campanhas.') 'success'}elseif((Get-CurrentCampaignId) -eq '__default__'){Set-Status (T 'Perfil padrao salvo.') 'success'}else{Set-Status (T 'Perfil individual salvo.') 'success'}
     }catch{Notify-Error $_}
 }
@@ -498,7 +547,7 @@ function Import-ModListUI {
 }
 function Show-Diagnostics {
     if(!$script:inventory){return}
-    $integrated=if($ContextTest){$script:edition -eq 'Steam' -and (Test-Path -LiteralPath (Get-ContextStatePath))}else{[bool](Get-EngineState $script:edition)}
+    $integrated=if($ContextTest){(Test-Path -LiteralPath (Get-ContextStatePath $script:edition))}else{[bool](Get-EngineState $script:edition)}
     $lines=@((T 'Edition')+": "+$script:edition,(T 'Game')+": "+$script:game,"Config: "+$script:inventory.config,(T 'Profiles')+": "+$script:storePath,(T 'Reference mods')+": "+($script:inventory.native -join ', '),(T 'INI VIP')+": "+($script:inventory.rawPriority -join ' + '),(T 'Integration')+": "+$integrated,(T 'Runtime warning'))
     $lines+=@($script:inventory.warnings)
     [void][Windows.Forms.MessageBox]::Show(($lines -join [Environment]::NewLine),(T 'Diagnostico'))
@@ -533,8 +582,9 @@ function Read-CurrentVIP {
 }
 function Install-Current {
     if($ContextTest){
-        if($script:edition -ne 'Steam'){Set-Status (T 'Teste contextual somente Steam.') 'warning';return}
+
         if(!$script:inventory -or !$script:p){return}
+        try{Assert-ContextEditionConfig $script:edition $script:game $script:inventory.config}catch{Notify-Error $_;return}
         Update-Capacity
         if($script:capacity -and ($script:capacity.normal -gt 255 -or $script:capacity.vip -gt 255 -or $script:capacity.paths -gt 63)){Set-Status (T 'Capacity exceeded') 'error';return}
         if(Get-Process -Name Thief1Remastered -ErrorAction SilentlyContinue){Set-Status (T 'Close game before apply') 'warning';return}
@@ -546,17 +596,18 @@ function Install-Current {
                 if((Get-CurrentCampaignId) -eq '__default__'){$candidate.default=Copy-Profile $script:p}else{Save-Profile $candidate $script:p (Get-CurrentCampaignId) $false}
                 [void](Compile-Context $candidate $script:inventory (Join-Path $PSScriptRoot 'ContextRuntime.lua'))
             }catch{Notify-Error $_;return}
-            Commit-Profile $false
+            Commit-Profile $false -SilentToast
             if($script:dirty){return}
         }
         # Apply was explicitly requested; no extra confirmation.
         try{
             [void](Install-ContextTest $script:store $script:inventory $script:game (Join-Path $PSScriptRoot 'ContextRuntime.lua'))
-            Set-Status (T 'Perfis contextuais aplicados. Abra o Thief.') 'success'
+            Write-Store $script:store $script:storePath
+            Show-Applied
         }catch{Notify-Error $_}
         return
     }
-    if(Test-Path -LiteralPath (Get-ContextStatePath)){Set-Status 'Restaure primeiro o teste contextual.';return}
+    if(Test-Path -LiteralPath (Get-ContextStatePath $script:edition)){Set-Status 'Restaure primeiro o teste contextual.';return}
     if(!$script:inventory -or !$script:p){return}
     if($script:dirty){Set-Status 'Salve o perfil antes de aplicar o INI.';return}
     try{
@@ -567,10 +618,10 @@ function Install-Current {
         Set-Status 'INI aplicado externamente. Abra o jogo; teste normal global, sem runtime VMM.'
     }catch{Notify-Error $_}
 }
-function Restore-CurrentEngine {if($ContextTest -and $script:edition -ne 'Steam'){Set-Status (T 'Teste contextual somente Steam.') 'warning';return}
+function Restore-CurrentEngine {
     if(!(Confirm-Action (T 'Restaurar a ordem nativa anterior? KPFs, Bridge e perfis preservados.'))){return}
     try{
-        if($ContextTest -and (Test-Path -LiteralPath (Get-ContextStatePath))){Restore-ContextTest}elseif(Get-EngineState $script:edition){Restore-Engine $script:edition}else{Restore-NativeTest $script:edition}
+        if($ContextTest -and (Test-Path -LiteralPath (Get-ContextStatePath $script:edition))){Restore-ContextTest $script:edition}elseif(Get-EngineState $script:edition){Restore-Engine $script:edition}else{Restore-NativeTest $script:edition}
         Reload-Inventory;Set-Status (T 'Ordem nativa restaurada.') 'success'
     }catch{Notify-Error $_}
 }
@@ -613,6 +664,8 @@ $editionBox.Add_SelectedIndexChanged({
         $script:busy=$true;$editionBox.SelectedItem=$script:edition;$script:busy=$false;return
     }
     $script:edition=[string]$editionBox.SelectedItem
+    Save-UiPreference $script:edition
+    $script:linkedWorkshop=@{}
     $script:configPath=''
     $script:game=Find-Game $script:edition
     $script:storePath=Join-Path $env:LOCALAPPDATA $(if($script:edition -eq 'Steam'){'ThiefVIPPriorityManager\profiles-v1.json'}else{'ThiefVIPPriorityManager\profiles-gog-v1.json'})
@@ -630,7 +683,7 @@ $combo.Add_SelectedIndexChanged({
     }
     Load-Current
 })
-if($ContextTest){$install.Text=(T 'Aplicar'); $form.Text='VIP Mod Manager | v0.3.5 BETA'}
+if($ContextTest){$install.Text=(T 'Aplicar'); $form.Text='VIP Mod Manager | v0.3.7 Beta'}
 function Show-VipHelp {
     $h=New-Object Windows.Forms.Form
     $h.Text=T 'O que e VIP?';$h.ClientSize=[Drawing.Size]::new(700,345);$h.FormBorderStyle='FixedDialog';$h.MaximizeBox=$false;$h.MinimizeBox=$false;$h.StartPosition='CenterParent';$h.BackColor=$dark;$h.ForeColor=$cream;$h.Font=$form.Font
@@ -713,6 +766,16 @@ if($SmokeTest){
     [void]$form.Handle
     $form.ShowInTaskbar=$false;$form.Opacity=0;$form.Show();[Windows.Forms.Application]::DoEvents()
     if(!$scan.Visible -or !$scan.Enabled -or $scan.Bounds.IntersectsWith($searchPanel.Bounds)){throw 'Refresh control invalid'}
+    if([string]$editionBox.SelectedItem -ne $SmokeEdition){throw 'Wrong initial edition'}
+    if($toast.Visible){throw 'Premature confirmation'}
+    Show-Saved
+    if(!$toast.Visible -or $toast.Text -notlike ('*'+(T 'SALVO!'))){throw 'Save toast missing'}
+    Show-Applied
+    if(!$toast.Visible -or $toast.Text -notlike ('*'+(T 'Applied and saved'))){throw 'Apply toast missing'}
+    if($toast.BackColor -ne $gold -or $toastTimer.Interval -ne 2500 -or !$toastTimer.Enabled){throw 'Toast style/timer invalid'}
+    if([Math]::Abs($toast.Left+($toast.Width/2)-($form.ClientSize.Width/2)) -gt 1 -or [Math]::Abs($toast.Top+($toast.Height/2)-($form.ClientSize.Height/2)) -gt 1){throw 'Toast not centered'}
+    Set-Status 'Smoke reset'
+    if($toast.Visible -or $toastTimer.Enabled){throw 'Stale confirmation'}
     if($script:inventory -and $script:p){
         $testId='missing-vmm-test.kpf'
         Set-ModState $script:p $testId 'vip'

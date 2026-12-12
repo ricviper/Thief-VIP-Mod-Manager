@@ -3,6 +3,11 @@ Set-StrictMode -Version 2
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Find-Game([ValidateSet('Steam','GOG')][string]$Edition='Steam'){
     if($Edition -eq 'GOG'){
+        foreach($root in @('HKLM:\SOFTWARE\GOG.com\Games','HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games','HKCU:\SOFTWARE\GOG.com\Games')){
+            $v=Get-ItemProperty -LiteralPath (Join-Path $root '1477689565') -ErrorAction SilentlyContinue
+            $g=Meta-Value $v 'path' (Meta-Value $v 'InstallLocation' '')
+            if($g -and (Test-Path -LiteralPath (Join-Path $g 'Thief1Remastered.exe') -PathType Leaf)){return $g}
+        }
         $roots=@('HKLM:\SOFTWARE\GOG.com\Games','HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games','HKCU:\SOFTWARE\GOG.com\Games','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall')
         foreach($root in $roots){
             foreach($key in @(Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue)){
@@ -80,6 +85,18 @@ function Get-Inventory([string]$Game,[ValidateSet('Steam','GOG')][string]$Editio
         }
     }
     }
+    # A Workshop subscription can be either a campaign or a mod.
+    foreach($group in @($candidates|Where-Object {$_.source -eq 'Workshop' -and $_.id -match '^workshop:\d+$'}|Group-Object id)){
+        $archives=@($group.Group)
+        if($archives.Count -ne 1){$warnings+="Item Workshop ambiguo: $($group.Name)";continue}
+        $c=$archives[0]
+        if(Read-Metadata $c.file.FullName 'campaigninfo.json'){continue}
+        $meta=Read-Metadata $c.file.FullName 'modinfo.json'
+        if(!$meta){continue}
+        $title=Meta-Value $meta 'title' (Meta-Value $meta 'name' $c.file.BaseName)
+        if($title -isnot [string]){$title=$c.file.BaseName}
+        $mods+=[pscustomobject]@{id=$c.id;title=$title;file=$c.file.Name;path=$c.file.FullName;hidden=[bool](Meta-Value $meta 'hidden' $false);source='Workshop'}
+    }
     foreach($c in $candidates){
         $m=Read-Metadata $c.file.FullName 'campaigninfo.json'
         if(!$m){continue}
@@ -94,8 +111,10 @@ function Get-Inventory([string]$Game,[ValidateSet('Steam','GOG')][string]$Editio
         if(!(Test-Path -LiteralPath $cfg)){$cfg=Join-Path $Game 'cam_mod.ini'}
     }
     if(!$cfg -and $Edition -eq 'GOG'){
+        $shared=Join-Path $env:USERPROFILE 'Saved Games\Nightdive Studios\Thief Remastered\cam_mod.ini'
+        if(Test-Path -LiteralPath $shared -PathType Leaf){$cfg=$shared}
         $candidate=Join-Path $Game 'cam_mod.ini'
-        if(Test-Path -LiteralPath $candidate){$cfg=$candidate}
+        if(!$cfg -and (Test-Path -LiteralPath $candidate)){$cfg=$candidate}
     }
     $native=@();$priority=@();$rawPriority=@();$nativeDisabled=@();$nativeRegistered=@()
     if($cfg -and (Test-Path -LiteralPath $cfg)){
@@ -103,7 +122,7 @@ function Get-Inventory([string]$Game,[ValidateSet('Steam','GOG')][string]$Editio
         $native=@($snapshot.native);$priority=@($snapshot.priority);$rawPriority=@($snapshot.rawPriority);$nativeDisabled=@($snapshot.disabled);$nativeRegistered=@($snapshot.registered)
     }else{$warnings+='Configuracao nativa nao encontrada; escolha o cam_mod.ini correto.'}
     $bridge=Get-BridgeInfo $Game
-    return [pscustomobject]@{mods=@($mods|Sort-Object title);campaigns=@($campaigns|Sort-Object source,title);native=$native;disabled=$nativeDisabled;registered=$nativeRegistered;priority=$priority;rawPriority=$rawPriority;bridge=$bridge;config=$cfg;warnings=$warnings}
+    return [pscustomobject]@{edition=$Edition;mods=@($mods|Sort-Object title);campaigns=@($campaigns|Sort-Object source,title);native=$native;disabled=$nativeDisabled;registered=$nativeRegistered;priority=$priority;rawPriority=$rawPriority;bridge=$bridge;config=$cfg;warnings=$warnings}
 }
 function Read-LoadPaths([string]$Path){
     $native=@();$disabled=@();$registered=@();$priority=@();$raw=@()
@@ -114,7 +133,12 @@ function Read-LoadPaths([string]$Path){
             if($key -eq 'mod_path'){
                 $native=@();$disabled=@();$registered=@()
                 foreach($part in $parts){
-                    if($part -match '(?i)^(\*)?kpf:/mods/([^/\\:]+)$'){
+                    if($part -match '^\*?(workshop:\d+)$'){
+                        $id=$Matches[1].ToLowerInvariant()
+                        if($registered -contains $id){throw "Mod nativo duplicado: $id"}
+                        $registered+=$id
+                        if($part.StartsWith('*')){$disabled+=$id}else{$native+=$id}
+                    }elseif($part -match '(?i)^(\*)?kpf:/mods/([^/\\:]+)$'){
                         $off=$part.StartsWith('*')
                         $id=$Matches[2].ToLowerInvariant()
                         if($id.EndsWith('.kpf')){$id=$id.Substring(0,$id.Length-4)}
@@ -125,7 +149,9 @@ function Read-LoadPaths([string]$Path){
                 }
             }else{
                 $raw=$parts;$priority=@(@(foreach($part in $parts){
-                    if($part -match '(?i)^kpf:/mods/([^/\\:]+)$'){
+                    if($part -match '^workshop:\d+$'){
+                        $part.ToLowerInvariant()
+                    }elseif($part -match '(?i)^kpf:/mods/([^/\\:]+)$'){
                         $id=$Matches[1].ToLowerInvariant()
                         if(!$id.EndsWith('.kpf')){$id+='.kpf'}
                         $id
@@ -163,9 +189,9 @@ function Get-BridgePriority($inventory,[string]$Campaign){
 }
 function New-Profile($inventory,[string]$Campaign=''){
     $states=@{}
-    foreach($m in $inventory.mods){$states[$m.id]= $(if($inventory.native -contains [IO.Path]::GetFileNameWithoutExtension($m.id)){'normal'}else{'off'})}
+    foreach($m in $inventory.mods){$states[$m.id]= $(if($inventory.native -contains (Get-NativeModKey $m.id)){'normal'}else{'off'})}
     $p=@{states=$states;order=@();normalOrder=@()}; Complete-NormalOrder $p $inventory
-    if($Campaign){foreach($id in @(Get-BridgePriority $inventory $Campaign)){if($id){Set-ModState $p $id 'vip'}}}
+
     return $p
 }
 function Import-CurrentPriority($profile,$inventory){
@@ -184,7 +210,7 @@ function Convert-Profile($p){
     $states=@{}; $order=@()
     foreach($prop in $p.states.PSObject.Properties){
         if($prop.Value -notin 'off','normal','vip'){throw 'Estado invalido.'}
-        if($prop.Name -notmatch '^[^\\/:]+\.kpf$'){throw 'ID de mod invalido.'}
+        if($prop.Name -notmatch '^(?:[^\\/:]+\.kpf|workshop:\d+)$'){throw 'ID de mod invalido.'}
         $states[$prop.Name.ToLowerInvariant()]=[string]$prop.Value
     }
     foreach($id in @($p.order)){
@@ -217,7 +243,7 @@ function New-NativeDefault($inventory){
     $p=New-Profile $inventory
     # Preserve existing order, not the policy for newly activated mods.
     $p.normalOrder=@(foreach($stem in $inventory.native){
-        $id=$stem+'.kpf'
+        $id=Convert-NativeModId $stem
         if($p.states.ContainsKey($id) -and $p.states[$id] -eq 'normal'){
             $m=$inventory.mods|Where-Object id -eq $id|Select-Object -First 1
             if(!(Test-Protected $m)){$id}
@@ -241,7 +267,7 @@ function New-OfficialDefault($inventory){
 function Resolve-Profile($store,$inventory,[string]$campaign){
     $source=$null
     if($store.profiles.ContainsKey($campaign)){$source=$store.profiles[$campaign]}elseif($store.default){$source=$store.default}
-    if(!$source){return (New-Profile $inventory $campaign)}
+    if(!$source){return (New-NativeDefault $inventory)}
     # No inheritance from the currently mounted campaign, even for newly discovered mods.
     $p=New-Profile $inventory
     foreach($id in @($p.states.Keys)){
@@ -300,7 +326,7 @@ function Complete-NormalOrder($p,$inventory){
     foreach($id in @($p.normalOrder)){if($active -contains $id -and $result -notcontains $id){$result+= $id}}
     $protected=@($inventory.mods|Where-Object {Test-Protected $_}|ForEach-Object {$_.id})
     $official=@($inventory.mods|Where-Object {Test-ConfigurableOfficial $_}|ForEach-Object {$_.id})
-    $native=@($inventory.native|ForEach-Object {$_+'.kpf'})
+    $native=@($inventory.native|ForEach-Object {Convert-NativeModId $_})
     foreach($id in @($native)+@($active|Sort-Object)){
         if($active -contains $id -and $result -notcontains $id -and $official -notcontains $id -and $protected -notcontains $id){$result+= $id}
     }
@@ -341,4 +367,23 @@ function Apply-ModList($data,$inventory){
     $p.normalOrder=@($data.profile.normalOrder|Where-Object {$p.states[$_] -eq 'normal' -and (!$known.ContainsKey($_) -or !(Test-Protected $known[$_]))})
     Complete-NormalOrder $p $inventory
     return @{profile=$p;missing=$missing}
+}
+
+# An empty local directory is sufficient for the game's -local startup option.
+# Do not install runtime files, create menu subdirectories or change the INI.
+function Initialize-LocalDirectory([string]$game){
+    if(!(Test-Path -LiteralPath (Join-Path $game 'Thief1Remastered.exe') -PathType Leaf)){throw 'Pasta do jogo invalida.'}
+    $path=Join-Path $game 'local'
+    if(Test-Path -LiteralPath $path -PathType Container){return}
+    if(Test-Path -LiteralPath $path){throw 'Cannot create local directory: a file with that name already exists.'}
+    [void][IO.Directory]::CreateDirectory($path)
+}
+
+function Convert-NativeModId([string]$stem){
+    if($stem -match '^workshop:\d+$'){return $stem}
+    return ($stem+'.kpf')
+}
+function Get-NativeModKey([string]$id){
+    if($id -match '^workshop:\d+$'){return $id}
+    return [IO.Path]::GetFileNameWithoutExtension($id)
 }

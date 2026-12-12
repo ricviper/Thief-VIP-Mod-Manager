@@ -1,50 +1,43 @@
-# VMM - VIP Mod Manager
-
+# VIP Mod Manager (VMM)
 ### For Thief: The Dark Project Remastered
+**Your mods. Your priorities. Your Thief.**
 
-VMM is a free Thief Remastered mod manager for KPF mods, fan missions, translations and graphics overrides. [Official project page at Conselho dos Guardiões](https://conselhodosguardioes.com.br/oficina/tvmm) | [Download the public beta](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases/tag/v0.3.5-beta).
+Independent, open-source Windows mod manager by Thief VIP Studio. From Taffers, for Taffers.
 
-**VMM for Thief Remastered** - Your mods. Your priorities. Your Thief.
+[Download the beta](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases) | [Português brasileiro](README-PTBR.md) | [Workshop guide](WORKSHOP.md) | [Changelog](CHANGELOG.md)
 
-An independent, open-source Windows mod manager for Thief: The Dark Project Remastered, developed by the Thief VIP Studio. **From Taffers, for Taffers.**
+## Features
 
-## Why use VMM instead of the built-in mod selector?
+- Steam and GOG support; automatic installation discovery and manual folder selection.
+- Individual campaign profiles and a default profile. Assign Off, Normal or VIP independently. VIP is for resources that must override the campaign itself; use Normal whenever possible.
+- Automatic profile synchronization on game startup and campaign selection, without repeatedly editing configuration files.
+- Import native mod settings and reconcile supported changes from the game's menu. Refresh installed mods and campaigns; search by title or filename.
+- Steam Workshop inventory and support for normal load paths. Certain Workshop mods require a local KPF: see the tested NTFS hard-link workaround in WORKSHOP.md.
+- Detect inactive duplicate Workshop entries backed by the same hard-linked local file. Active entries remain visible for safety. Link creation and maintenance are manual.
+- Save/export profiles and import/export portable ModLists without distributing game assets.
+- Four UI languages: English, Brazilian Portuguese, Russian and Simplified Chinese. First launch asks for the edition; VMM remembers the last edition and selected campaign independently.
+- Automatic local backups and restore; official resources protected. Internal conservative limits of 255 UTF-8 bytes per chain and 63 combined paths remain enforced, even though the capacity meter is no longer displayed.
 
-The native selector remains useful for global mod management. VMM adds saved campaign-specific configurations and a VIP priority layer, designed to override resources inside fan missions without repacking the missions themselves.
+## Installation
 
-- **VIP priority:** promote translations, HD resource packs and compatible replacements above campaign resources. Arrange multiple VIPs in priority order.
-- **Per-campaign profiles:** different mod sets for the original campaign, expansion and installed fan missions.
-- **Modular configuration:** activate, deactivate and prioritize each KPF independently. Switching campaigns selects the associated saved profile.
-- **Default profile:** a clean starting point with the observed official settings, no community mods enabled initially. Customize it or apply one profile to all campaigns.
-- **ModLists:** import/export a reusable mod configuration as JSON; share the recipe, not the copyrighted game assets. Export/import the whole profile collection separately.
-- **Visual priority queue:** inspect active mods and change their order. Normal by default; VIP when needed.
-- **Inventory search and refresh:** rescan installed KPFs, find by name or filename, and disable missing references after renaming or deleting a file.
-- **Engine capacity meter:** checks the shared registered paths across all saved profiles, including disabled registrations, and the VIP chain. Conservative 255-byte limit per chain and 63 combined paths.
-- **Official resources:** displayed separately and protected in this beta. Their native state is preserved.
-- **Four interface languages:** English, Brazilian Portuguese, Russian and Simplified Chinese.
-- **Local backup and restore:** preserves the original load declarations and local runtime before changes. No game assets or KPFs are redistributed or repacked by VMM.
+1. Download the ZIP from Releases and extract the entire folder to a writable location.
+2. Start Thief at least once and close it. The game must be closed when applying VMM settings.
+3. Enable the **-local** argument. Steam: Properties > General > Launch Options. GOG: create or edit an executable shortcut and append the argument after the quoted target, for example "C:\Games\Thief The Dark Project Remastered\Thief1Remastered.exe" -local . Keep any existing arguments. The optional -skipmovies flag skips introductory movies. Always launch using the configured shortcut/launch option.
+4. Run Thief VIP Mod Manager.vbs. Windows PowerShell 5.1 and WinForms are used; no separate runtime is normally required on Windows 10/11. The launcher uses a process-scoped execution policy.
+5. Select Steam or GOG. Choose the default profile or a campaign, configure mods, and click Save. Repeat for other campaigns as desired.
+6. With the game closed, click Apply. VMM compiles all saved profiles and installs the local Lua hook. Launch Thief with -local. The active campaign's profile is applied at the main menu and when selecting another campaign.
+7. To remove the integration, close the game and use Settings > Restore. Keep your backups. VMM does not repack or redistribute campaign or game assets.
 
-## Install and use (public beta, Windows Steam)
+## Compatibility and safety
 
-1. Download the ZIP from Releases, extract the complete folder somewhere writable. Do not run scripts from inside the ZIP.
-2. Run the game at least once, then close it. In Steam, open the game's Properties > General > Launch Options and add -local (preserve your other options).
-3. Open Thief VIP Mod Manager.vbs. It uses Windows PowerShell 5.1 and WinForms; no separate runtime installation is required on a typical Windows 10/11 PC. The launcher sets the execution policy only for its own process. Source code is available for inspection.
-4. Select the campaign and choose Off, On or VIP for the mods. Save your profile and repeat for other campaigns as desired.
-5. With the game closed, click Apply. This compiles the saved profiles and installs the local campaign hook. Launch Thief normally and switch campaigns from the game.
-6. To undo integration, close Thief and choose Settings > Restore installation. Keep the backups in your local application data folder.
+Local validation included Steam before and after its December 11 hotfix, GOG, the original campaign, Endless Rain, The Black Parade, translations, BONK and TDS HUD. The developer also tested HD replacement priority. These are local results, not a guarantee of every configuration. Community testing is welcome.
 
-## VIP use case: translations and HD packs
+Steam and GOG can share the same Saved Games configuration. VMM keeps their profiles separate and guards against conflicting active integration ownership. Restore the current edition before switching integration to the other if both share the INI. Use local FM ZIP/KPF archives with valid campaigninfo.json. Unpacked campaigns are not supported by this beta.
 
-Use a normal mod whenever that is sufficient. VIP is intended for replacements that the FM's own resources would otherwise override. An independently assembled HD KPF was tested successfully by the developer only in VIP mode. Create such packs from your own legally acquired installation, following the correct resource directory layout; no HD game assets are included. If two VIPs contain the same file, their order matters.
+The startup hook reads the native selected campaign and uses exact known aliases; if it cannot identify the campaign, it logs an error and avoids guessing. The game build and third-party compatibility still need broader testing. Custom local menu scripts and other priority writers may conflict; VMM refuses unknown runtime ownership rather than silently replacing it. Native dependency handling and automatic Workshop linking are not implemented.
 
-## Beta status and compatibility
+## Feedback
 
-The Context 07 runtime has been tested with real Steam campaigns, translations and modular community mods in the developer's installation. The public first-install/restore path has passed isolated filesystem tests; clean-install in-game behavior, other game builds, Continue, and third-party combinations still need community testing. GOG integration is not validated and is disabled in this beta. Official hidden KPFs cannot be managed like ordinary mods. Custom local menus and other priority writers are not supported for initial installation: the installer refuses to overwrite them. Back up and restore your original local menu/configuration before using VMM. The native dependency mechanism remains research, not a supported feature.
+Report your VMM version, game edition/build, campaign, mod names, profile states, load order, reproduction steps and relevant [VMM CONTEXT 07] log lines. Remove personal paths and account details before sharing. No telemetry or automatic log upload. Profiles and backups are stored under %LOCALAPPDATA%\ThiefVIPPriorityManager.
 
-## Help improve VMM
-
-Please report behavior through GitHub Issues: version, game build/store, campaign, mod filenames, states and priority order, expected vs actual behavior, reproducible steps and relevant [VMM CONTEXT 07] lines from kexengine.log. Remove personal paths and account details before sharing. No automatic telemetry or remote upload is included; feedback is voluntary.
-
-Profiles and logs are kept under %LOCALAPPDATA%\ThiefVIPPriorityManager. Source is MIT-licensed. Thief and its assets belong to their respective owners. This project is not affiliated with or endorsed by Nightdive Studios or the rights holders.
-
-[Portuguese instructions](README-PTBR.md)
+MIT license. Not affiliated with or endorsed by Nightdive Studios or the rights holders.
