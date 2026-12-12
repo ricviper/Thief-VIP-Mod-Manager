@@ -19,6 +19,7 @@ function Read-RawChains([string]$Path){
     return $out
 }
 function Path-ModId([string]$path){
+    if($path -match '^\*?(workshop:\d+)$'){return $Matches[1].ToLowerInvariant()}
     if($path -match '(?i)^\*?kpf:/mods/([^/\\:]+)$'){
         $id=$Matches[1].ToLowerInvariant()
         if(!$id.EndsWith('.kpf')){$id+='.kpf'}
