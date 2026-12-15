@@ -5,6 +5,8 @@
 
 [Baixar](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases) | [English](README.md) | [Workshop / Hard Links](WORKSHOP.md) | [Histórico de mudanças](CHANGELOG.md)
 
+Criamos a Ponte VIP para carregar nossa tradução em PT-BR só na missão de fãs correspondente. O VMM nasceu dessa ideia: ele permite definir a ordem e a prioridade de traduções, HUDs e outros mods em cada campanha.
+
 ## O que faz
 
 Gerencia mods normais e VIP por campanha, incluindo traduções e substituições de recursos que precisam sobrepor arquivos internos de FMs. Crie um perfil padrão e perfis individuais, organize a prioridade, salve e aplique. O runtime sincroniza o perfil ao iniciar o menu principal e ao trocar de campanha.
