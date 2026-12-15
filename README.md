@@ -6,6 +6,8 @@ Independent, open-source Windows mod manager by Thief VIP Studio. From Taffers, 
 
 [Download the beta](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases) | [Português brasileiro](README-PTBR.md) | [Workshop guide](WORKSHOP.md) | [Changelog](CHANGELOG.md)
 
+We built the VIP Bridge so our Brazilian Portuguese translation would load only for its fan mission. The VMM grew from that idea: it gives translations, HUDs and other mods their own load order and priority in each campaign.
+
 ## Features
 
 - Steam and GOG support; automatic installation discovery and manual folder selection.
