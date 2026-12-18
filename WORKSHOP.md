@@ -1,37 +1,19 @@
-# Workshop compatibility — zero-copy local KPF installation
+﻿# Steam Workshop integration — v0.3.8 Beta
 
 ## English
+Subscribe in Steam, wait for the download, close Thief and refresh VMM. Supported single-archive Workshop mods receive a local alias vmm_ws_ITEM_ID.kpf through a real NTFS hard link; no archive data is copied. Configure ON or VIP as needed and Apply & Save. A blue WORKSHOP badge identifies linked entries. Workshop FMs are not converted.
 
-**Discovery:** a Workshop subscription can be detected and mounted by the engine without its expected scripts or database modifications actually taking effect. In our TDS HUD / Light Gem Compass test, direct Workshop loading failed in Normal, at the top of Normal, and in experimental VIP. The engine accepted the Workshop VIP path, but that did not make this particular mod work.
+VMM checks file identity, not just names. It can reuse an existing manual hard link without claiming ownership, and update its own link if Steam replaces the source. Live Steam replacement during an update is not yet validated; the behavior is covered by automated tests. If you unsubscribe, refresh and Apply & Save: VMM verifies Steam's manifest, completed downloads and missing source, removes the owned alias from all profiles/runtime, then removes only its own link. Manual links and unrelated files remain. If Steam state is ambiguous, VMM retains the link and warns. Never edit linked archives.
 
-A local KPF worked. Instead of copying the archive, we created an NTFS hard link in the game's mods directory pointing to the downloaded Workshop archive. Both filenames refer to the same underlying file data. No administrator elevation was needed in our test. The game loaded the local DML and Squirrel script; the compass rendered in real gameplay.
+Both paths must be on the same compatible NTFS volume. Cross-volume, permission, multi-archive or unsupported layout cases may require author-approved manual installation. VMM does not silently copy archives or resolve dependencies. Do not run the game while applying. Normal is recommended unless VIP is necessary.
 
-### Manual steps (Steam, same NTFS volume)
-
-Close Thief and VMM. Subscribe and let Steam finish downloading. Locate the actual KPF under steamapps\workshop\content\4200960\ITEM_ID. Use the actual mod filename and the correct game install path. This PowerShell example is for TDS HUD (Workshop item 3852616674); adapt paths to your installation and verify the source exists. Do not overwrite an existing local file.
-
-    $source = 'C:\Program Files (x86)\Steam\steamapps\workshop\content\4200960\3852616674\tdshud.kpf'
-    $target = 'C:\Program Files (x86)\Steam\steamapps\common\Thief The Dark Project Remastered\mods\tdshud.kpf'
-    if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Locate the downloaded KPF first.' }
-    if (Test-Path -LiteralPath $target) { throw 'Local filename already exists; stop.' }
-    New-Item -ItemType HardLink -Path $target -Target $source
-    fsutil hardlink list $target
-
-Refresh the VMM inventory. Disable the Workshop entry in the native game menu and any VMM profiles where it is active; use the local KPF entry instead, normally in Normal priority. Apply with the game closed and test. VMM detects identical file identity (volume serial and file index, not name or hash alone) and hides inactive linked Workshop duplicates. It intentionally does not hide an active duplicate.
-
-### Important limits
-
-- Hard links work only on the same compatible NTFS volume. For different drives, use an ordinary local copy if allowed by the mod author; it consumes additional space.
-- Never edit the linked KPF: both names share the same bytes. Removing only the local link leaves the Workshop original intact.
-- Steam may replace the original file during an update. The old local link can then refer to an older file. Check identity again and recreate the local link manually if needed. Unsubscribing may leave the local link behind.
-- This is a tested workaround for the compass, not proof that every Workshop mod needs it or that all Workshop VIP combinations work. Follow authors' installation instructions. No automatic creation, updates, unlinking or conflict migration in this release.
+Discovery: direct Workshop loading did not execute the expected TDS HUD database modification and script, even with VIP. A local hard link fixed the tested case, and real gameplay confirmed TDS HUD rendering. Not a claim of universal mod compatibility.
 
 ## Português brasileiro
+Inscreva-se no Steam, aguarde o download, feche Thief e atualize o VMM. Mods Workshop de arquivo único compatível recebem um alias local vmm_ws_ID.kpf via Hard Link NTFS real, sem copiar dados. Configure ON ou VIP e clique em Aplicar e salvar. O selo azul WORKSHOP identifica os vínculos. FMs não são convertidas.
 
-Descobrimos que um mod do Workshop pode ser montado pela engine sem que seus scripts e alterações DML funcionem. No caso da bússola TDS HUD, carregar diretamente do Workshop falhou em NORMAL, no topo e em VIP. Um KPF local resolveu.
+O VMM verifica identidade do arquivo, reutiliza vínculos manuais sem assumir sua propriedade e pode atualizar seus próprios links quando a Steam substitui o arquivo. A substituição foi testada de forma automatizada, ainda não em atualização real da Steam. Ao cancelar a inscrição, atualize e aplique: após verificar o manifesto, a conclusão dos downloads e a ausência do arquivo, o VMM limpa perfis e runtime e remove apenas o vínculo que criou. Links manuais e arquivos alheios são preservados. Se a situação da Steam for ambígua, mantém o vínculo e avisa. Nunca edite um arquivo vinculado.
 
-Criamos um Hard Link NTFS na pasta mods para o arquivo original baixado pelo Workshop, sem duplicar seus dados. A engine carregou o DML e o script Squirrel, e a bússola apareceu em jogo.
+As pastas devem estar no mesmo volume NTFS. Outros discos, permissões ou formatos não suportados podem exigir instalação manual autorizada pelo autor. Não há cópia automática nem resolução de dependências. Utilize ON sempre que possível, VIP quando necessário.
 
-Feche Thief e VMM, aguarde o download, encontre o KPF real e adapte os caminhos do exemplo acima. Não sobrescreva arquivos existentes. As duas pastas precisam estar no mesmo volume NTFS. Atualize a lista do VMM, desligue a entrada Workshop no jogo e nos perfis onde estiver ativa e use a entrada local em NORMAL. Aplique com o jogo fechado.
-
-O VMM identifica vínculos reais pelo volume e identidade do arquivo, ocultando duplicatas inativas. Não cria nem mantém os vínculos automaticamente. Atualizações do Workshop podem substituir o arquivo e exigir recriação manual do link; cancelar a inscrição pode deixar o vínculo local. Nunca edite o conteúdo vinculado. Se os discos forem diferentes, use uma cópia local normal, respeitando a licença do mod. A solução foi confirmada para a bússola; não afirmamos compatibilidade universal.
+Descobrimos que o TDS HUD não executava seus scripts e DML por carregamento direto do Workshop, mesmo em VIP. O Hard Link resolveu o caso confirmado em jogo; não garante compatibilidade universal.

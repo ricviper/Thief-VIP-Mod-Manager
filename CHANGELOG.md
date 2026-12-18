@@ -1,3 +1,26 @@
+﻿# VMM v0.3.8 Beta
+
+## New
+- Batch multi-selection, global selected-mod actions and full-profile Apply & Save for all campaigns.
+- Smart Mod Installer: KPF, ZIP with KPF, recognized resource folder; drag & drop; gold confirmation.
+- Automatic Steam Workshop hard links, identity checks, migration and verified orphan cleanup; blue Workshop badges.
+- Clickable date column (local creation date, newest/oldest), remembered sorting, expanded search, compact ON/OFF/VIP labels.
+- Official resources in a separate drawer; community priority ordering preserved.
+- Normal mod_path byte cap removed for hotfix 1.1.2+; VIP 255-byte and combined 63-path guards retained.
+- Restore profile, restore installation and reactivation fixes; validated MCM menu revision preserved; unknown runtime/menu guards retained.
+- Fixed native sorting across hidden official slots and global apply/runtime mismatch.
+
+## Validation
+Full live Steam regression including startup after reboot, independent/global profiles, Workshop subscribe/unsubscribe, TDS HUD, restoration and reactivation. GOG new-version live tests pending; official relative ordering is not guaranteed. Steam source replacement tested in an isolated fixture, not a live Workshop update.
+
+## Português brasileiro
+- Operações em lote, instalação inteligente, arrastar e soltar, perfis globais aplicados ao jogo.
+- Workshop integrado por Hard Links automáticos, limpeza segura de vínculos e selo azul.
+- Coluna Data, busca ampliada, ON/OFF/VIP, recursos oficiais separados.
+- Compatibilidade hotfix 1.1.2+, restauração e reativação com MCM validado, proteção de arquivos desconhecidos.
+- Validação real Steam; GOG e atualização real de arquivo Workshop ainda precisam de testes comunitários.
+
+
 # VMM v0.3.7 Beta — Steam + GOG
 
 ## Since v0.3.5-beta / v0.3.6E checkpoint

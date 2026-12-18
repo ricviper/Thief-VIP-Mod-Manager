@@ -11,10 +11,10 @@ try {
  $prefs=Join-Path $root 'ui-preferences.json'
  $p=Read-UiPreferences $prefs
  if($p.edition){throw 'First launch must not assume edition'}
- $p.edition='GOG';$p.campaigns.Steam='workshop:123';$p.campaigns.GOG='local:fm.kpf'
+ $p.dateSort=2;$p.edition='GOG';$p.campaigns.Steam='workshop:123';$p.campaigns.GOG='local:fm.kpf'
  Write-Store $p $prefs
  $p=Read-UiPreferences $prefs
- if($p.edition -ne 'GOG' -or $p.campaigns.Steam -ne 'workshop:123' -or $p.campaigns.GOG -ne 'local:fm.kpf'){throw 'Preference roundtrip'}
+ if($p.dateSort -ne 2 -or $p.edition -ne 'GOG' -or $p.campaigns.Steam -ne 'workshop:123' -or $p.campaigns.GOG -ne 'local:fm.kpf'){throw 'Preference roundtrip'}
  $c=@([pscustomobject]@{id='local:fm.kpf'},[pscustomobject]@{id='base:thiefee.kpf'})
  if((Get-UiCampaignIndex $c 'local:fm.kpf') -ne 1 -or (Get-UiCampaignIndex $c 'missing') -ne 2 -or (Get-UiCampaignIndex $c '__default__') -ne 0){throw 'Campaign selection'}
  'PASS first run, preferences, separate campaign IDs and missing fallback'

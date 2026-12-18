@@ -66,7 +66,7 @@ function Get-Inventory([string]$Game,[ValidateSet('Steam','GOG')][string]$Editio
         $hidden=[bool](Meta-Value $m 'hidden' $false)
         $title=Meta-Value $m 'title' (Meta-Value $m 'name' $f.BaseName)
         if($title -isnot [string]){$title=$f.BaseName}
-        $mods+= [pscustomobject]@{id=$f.Name.ToLowerInvariant(); title=$title; file=$f.Name; path=$f.FullName; hidden=$hidden}
+        $mods+= [pscustomobject]@{id=$f.Name.ToLowerInvariant(); title=$title; file=$f.Name; path=$f.FullName; addedUtc=$f.CreationTimeUtc; hidden=$hidden}
         if(!$m){$warnings+="Sem modinfo legivel: $($f.Name)"}
     }
     $candidates=@()
@@ -95,7 +95,7 @@ function Get-Inventory([string]$Game,[ValidateSet('Steam','GOG')][string]$Editio
         if(!$meta){continue}
         $title=Meta-Value $meta 'title' (Meta-Value $meta 'name' $c.file.BaseName)
         if($title -isnot [string]){$title=$c.file.BaseName}
-        $mods+=[pscustomobject]@{id=$c.id;title=$title;file=$c.file.Name;path=$c.file.FullName;hidden=[bool](Meta-Value $meta 'hidden' $false);source='Workshop'}
+        $mods+=[pscustomobject]@{id=$c.id;title=$title;file=$c.file.Name;path=$c.file.FullName;addedUtc=$c.file.CreationTimeUtc;hidden=[bool](Meta-Value $meta 'hidden' $false);source='Workshop'}
     }
     foreach($c in $candidates){
         $m=Read-Metadata $c.file.FullName 'campaigninfo.json'
@@ -386,4 +386,10 @@ function Convert-NativeModId([string]$stem){
 function Get-NativeModKey([string]$id){
     if($id -match '^workshop:\d+$'){return $id}
     return [IO.Path]::GetFileNameWithoutExtension($id)
+}
+
+# Display-only chronological ordering. Creation time is the local file arrival
+# timestamp; an NTFS hard link shares the timestamp of its source.
+function Sort-ModsByDate($mods,[bool]$newest){
+    $mods|Sort-Object -Property @{Expression={if($_.addedUtc){[datetime]$_.addedUtc}else{[datetime]::MinValue}};Descending=$newest},@{Expression={[string]$_.title};Descending=$false},@{Expression={[string]$_.id};Descending=$false}
 }

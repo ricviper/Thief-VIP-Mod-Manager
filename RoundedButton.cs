@@ -100,7 +100,11 @@ namespace VmmUI {
         public Color VipBackground { get; set; }
         public Color VipForeground { get; set; }
         public Color HeaderBackground { get; set; } public Font IndexFont { get; set; } public Font ColumnFileFont { get; set; } public bool FullGoldVip { get; set; }
+        public int WorkshopBadgeColumn { get; set; }
+        public System.Collections.Generic.HashSet<string> WorkshopItems { get; private set; }
         public PriorityList() {
+            WorkshopBadgeColumn=-1;
+            WorkshopItems=new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
             OwnerDraw=true; FullGoldVip=true;
             DoubleBuffered=true;
             VipBackground=Color.FromArgb(201,167,88);
@@ -129,7 +133,28 @@ namespace VmmUI {
             Color fg=vip?VipForeground:(e.Item.ForeColor.IsEmpty?ForeColor:e.Item.ForeColor);
             if(!FullGoldVip && e.Item.ForeColor==VipBackground){fg=VipBackground;if(!e.Item.Selected)bg=Color.FromArgb(55,49,34);}
             Font font=e.ColumnIndex==0 && IndexFont!=null?IndexFont:(e.ColumnIndex==2 && ColumnFileFont!=null?ColumnFileFont:Font);
-            DrawCell(e.Graphics,e.Bounds,e.SubItem.Text,bg,fg,font,vip,e.Item.Selected,e.ColumnIndex);
+            bool workshop=e.ColumnIndex==WorkshopBadgeColumn && e.Item.Tag!=null && WorkshopItems.Contains(e.Item.Tag.ToString());
+            if(!workshop) {
+                DrawCell(e.Graphics,e.Bounds,e.SubItem.Text,bg,fg,font,vip,e.Item.Selected,e.ColumnIndex);
+            } else {
+                DrawCell(e.Graphics,e.Bounds,"",bg,fg,font,vip,e.Item.Selected,e.ColumnIndex);
+                using(Font badgeFont=new Font("Segoe UI",8f,FontStyle.Bold)) {
+                    const string badge="WORKSHOP";
+                    int w=TextRenderer.MeasureText(e.Graphics,badge,badgeFont,Size.Empty,TextFormatFlags.NoPadding).Width+12;
+                    int h=Math.Min(18,e.Bounds.Height-4);
+                    Rectangle r=new Rectangle(e.Bounds.Left+6,e.Bounds.Top+(e.Bounds.Height-h)/2,w,h);
+                    if(h>0 && e.Bounds.Width>w+26) {
+                        Color badgeBg=vip?Color.FromArgb(33,62,78):Color.FromArgb(44,81,103);
+                        using(SolidBrush brush=new SolidBrush(badgeBg)) e.Graphics.FillRectangle(brush,r);
+                        using(Pen pen=new Pen(Color.FromArgb(111,174,207))) e.Graphics.DrawRectangle(pen,r.X,r.Y,r.Width-1,r.Height-1);
+                        TextRenderer.DrawText(e.Graphics,badge,badgeFont,r,Color.FromArgb(215,239,252),TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
+                        Rectangle title=new Rectangle(r.Right+6,e.Bounds.Top,Math.Max(1,e.Bounds.Right-r.Right-11),e.Bounds.Height);
+                        TextRenderer.DrawText(e.Graphics,e.SubItem.Text,font,title,fg,TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine);
+                    } else {
+                        DrawCell(e.Graphics,e.Bounds,e.SubItem.Text,bg,fg,font,vip,e.Item.Selected,e.ColumnIndex);
+                    }
+                }
+            }
         }
         public void PaintCell(Graphics g,Rectangle bounds,string text,bool vip,bool selected,int column) {
             Color bg=vip?VipBackground:(selected?Color.FromArgb(61,61,61):BackColor);

@@ -1,6 +1,9 @@
 -- VMM context integration: native operations only, one apply per transition.
 do
     local busy = false
+    local sortable = {}
+    for _, id in ipairs(vmm_managed) do sortable[id] = true end
+    for _, id in ipairs(vmm_fixed or {}) do sortable[id] = true end
     local function log(s) print("[VMM CONTEXT 07] " .. tostring(s)) end
     local function key(p) return p:gsub("^%*", ""):lower() end
     local function model(init)
@@ -34,9 +37,77 @@ do
         local n = tostring(name):lower()
         return vmm_plans[n] or vmm_default, n
     end
-    local function promote(name)
+    -- The native menu excludes hidden official KPFs. Never mistake their
+    -- absence from installed_mods for an unloaded or disabled archive.
+    local function visible_order(plan, rows)
+        local order, hidden = {}, {}
+        for _, id in ipairs(plan.active) do
+            if rows[id] then
+                order[#order+1] = id
+            elseif vmm_set[id] then
+                error("registered mod missing " .. id)
+            else
+                hidden[#hidden+1] = id
+            end
+        end
+        return order, hidden
+    end
+    -- Read-only probe: the native list hides official entries. Determine
+    -- whether KEX exposes the actual full chain before attempting any
+    -- experimental reordering. Do not modify the game or the native model.
+    local function probe_full_order(name, plan)
+        local ok, value = pcall(function()
+            if type(kex.cvar_get) ~= "function" then return nil end
+            return kex.cvar_get("mod_path")
+        end)
+        if not ok or type(value) ~= "string" or value == "" then
+            log("FULL ORDER PROBE unavailable (mod_path getter: " .. (ok and type(value) or "error") .. ")")
+            return
+        end
+        local active, seen = {}, {}
+        for raw in value:gmatch("[^+]+") do
+            local id = key(raw)
+            if seen[id] then log("FULL ORDER PROBE duplicate entry"); return end
+            seen[id] = true
+            if raw:sub(1,1) ~= "*" then active[#active+1] = id end
+        end
+        local wanted, actual = {}, {}
+        for _, id in ipairs(plan.active) do wanted[id] = true end
+        for _, id in ipairs(active) do if wanted[id] then actual[#actual+1] = id end end
+        if #actual ~= #plan.active then
+            log("FULL ORDER PROBE incomplete " .. name)
+            return
+        end
+        local expected = table.concat(plan.active, "+")
+        local observed = table.concat(actual, "+")
+        log("FULL ORDER PROBE " .. name .. " " .. observed)
+        if expected == observed then
+            log("FULL ORDER PROBE match " .. name)
+        else
+            log("FULL ORDER PROBE mismatch expected " .. expected)
+        end
+    end
+    local function promote(name, verify_order)
         local plan, n = plan_for(name)
         local rows = model(true)
+        if verify_order then
+            local last = 0
+            local order, hidden = visible_order(plan, rows)
+            local verified = true
+            for _, id in ipairs(order) do
+                local row = rows[id]
+                if not row or not row.enabled then error("native state not preserved " .. id) end
+                if row.pos <= last then
+                    verified = false
+                    log("ORDER UNVERIFIED native order " .. id)
+                end
+                last = row.pos
+            end
+            if verified then log("ORDER VISIBLE " .. n .. " " .. table.concat(order, "+")) end
+            if #hidden > 0 then
+                log("ORDER UNVERIFIED hidden officials " .. table.concat(hidden, "+"))
+            end
+        end
         local vip = {}
         for _, id in ipairs(plan.vip) do
             local row = rows[id]
@@ -50,6 +121,7 @@ do
         if #chain > 255 then error("uber_mod_path exceeds 255 bytes") end
         kex.execute("set uber_mod_path " .. chain)
         log("VIP " .. n .. " " .. chain)
+        if verify_order then pcall(probe_full_order, n, plan) end
     end
     local function sync(name)
         local plan, n = plan_for(name)
@@ -69,30 +141,56 @@ do
                 log("state " .. row.raw .. " -> " .. tostring(want))
             end
         end
+        local order, hidden = visible_order(plan, model(false))
+        -- Native sort advances one registered slot at a time, including
+        -- hidden officials that are absent from the visible list.
+        local hidden_budget = #hidden
+        for _, id in ipairs(vmm_fixed or {}) do
+            if rows[id] and not rows[id].enabled then
+                log("WARN official not enabled in native model " .. id)
+            end
+        end
         local steps = 0
-        for i, id in ipairs(plan.active) do
+        for i, id in ipairs(order) do
             local current, seq = model(false)
             local row = current[id]
             if not row or not row.enabled then error("staged state invalid " .. id) end
-            local desired = 1
-            if i > 1 then desired = current[plan.active[i-1]].pos + 1 end
+            local desired = row.pos
+            local previous = 0
+            if i > 1 then previous = current[order[i-1]].pos end
+            for pos = previous + 1, row.pos - 1 do
+                if wanted[seq[pos]] then desired = pos; break end
+            end
+            local stalled = 0
             while row.pos > desired do
                 if steps >= 1953 then error("sort limit") end
                 local prior = seq[row.pos-1]
-                if not vmm_set[prior] then error("refuse to move across unmanaged mod " .. prior) end
+                if not sortable[prior] then log("ORDER UNVERIFIED protected or unmanaged mod " .. prior);break end
                 local old = row.pos
                 shock2.mods_sort_up(row.raw)
                 current, seq = model(false)
                 row = current[id]
-                if not row or row.pos >= old then error("sort did not advance " .. id) end
+                if not row or row.pos > old then error("sort moved backwards " .. id) end
+                if row.pos == old then
+                    stalled = stalled + 1
+                    log("SORT HIDDEN STEP " .. id .. " " .. stalled .. "/" .. hidden_budget)
+                    if stalled > hidden_budget then
+                        log("ORDER UNVERIFIED native sort blocked " .. id)
+                        changed = true
+                        break
+                    end
+                else
+                    stalled = 0
+                end
                 changed = true
                 steps = steps + 1
             end
         end
         local staged = model(false)
         local last = 0
-        for _, id in ipairs(plan.active) do
-            if not staged[id] or not staged[id].enabled or staged[id].pos <= last then error("order verification failed " .. id) end
+        for _, id in ipairs(order) do
+            if not staged[id] or not staged[id].enabled then error("staged state invalid " .. id) end
+            if staged[id].pos <= last then log("ORDER UNVERIFIED staged order " .. id) end
             last = staged[id].pos
         end
         for _, id in ipairs(vmm_managed) do
@@ -103,7 +201,7 @@ do
             shock2.mods_apply()
             log("native apply returned")
         else log("already correct") end
-        promote(name)
+        promote(name, true)
     end
     -- The native campaigns model exposes selected_campaign.name. Read it
     -- before user interaction, without selecting or loading a campaign.

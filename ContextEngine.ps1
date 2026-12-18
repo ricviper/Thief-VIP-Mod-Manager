@@ -6,6 +6,25 @@ function Test-PublishedBridge([string]$game){
         (Get-FileHash -LiteralPath $lua -Algorithm SHA256).Hash -eq 'EA2B33AEAF9387FABF72368FD7940BDE4D38E80FFD0DA4AF526DCE0921F6CE0A' -and
         (Get-FileHash -LiteralPath $shim -Algorithm SHA256).Hash -eq '75108C452A85E3E8A1BB2822C43990DF1BCC22283FA54ED9089C1607E5581C84')
 }
+# Exact manifest of the MCM menu revision validated alongside VMM in live tests.
+# Only these unchanged files are exempted from the foreign-menu guard.
+function Test-ValidatedMcmMenuFile([string]$menu,$file){
+    $known=@{
+        'dialog_mcm_confirm.rml'='542F739365355B02783113C6C4DDF5F4CC6FFED5AA0140FAD3F263FACAEAB12D'
+        'main.rml'='D876AA1E1FCD2D421DE96873FF3154FEC4EEA06B2E6F74DD663B2D26353E7840'
+        'main_extras.rml'='71AB67EA24C66DCCC991C4562FF95780A80353F91D90DB9B054DCEA1DBB71138'
+        'mcm.rml'='30BB9B39C7F38CD1C9E072C345997EA5A99063AA04340A955869391BDEB7356B'
+        'lua\campaign.lua'='6210DEB87581F5318BB9846863C7DEF4EFCF1581D9EDE7EE46B12AC36CDAB61A'
+        'lua\mcm.lua'='C96B0984C8B9AF91096281FB116E82B0617BC1DB4D682BEB9A37DF138A9402E3'
+        'lua\mcm_registry.lua'='D68F84B7ADFD806FB33E4BF30365E355363DBE99A8FD973329F76A45E97F4C51'
+        'lua\mcm_store.lua'='F308B56F94DC12EA2864DDE2A6BF0FFC84CFE94EA7F8845C1FB80C6857D22E47'
+        'rcss\mcm.rcss'='006801273557F11F221746660CFD3C43D46255324D05D24E4B3118055EEE727E'
+    }
+    $root=$menu.TrimEnd('\')+'\'
+    if(!$file.FullName.StartsWith($root,[StringComparison]::OrdinalIgnoreCase)){return $false}
+    $rel=$file.FullName.Substring($root.Length)
+    return ($known.ContainsKey($rel) -and (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq $known[$rel])
+}
 function Test-ContextInstalled($inventory,[string]$game){
     try{
         $sp=Get-ContextStatePath (Get-ContextEdition $inventory)
@@ -68,6 +87,16 @@ function Get-ContextFixed($inventory){
         if($m -and (Test-ConfigurableOfficial $m)){$id}
     }
 }
+# Advisory only; explicit player order remains authoritative.
+function Test-ContextOrderWarning($p,$inventory){
+    $official=@(Get-ContextFixed $inventory)
+    $seen=$false
+    foreach($id in @($p.normalOrder)){
+        if($id -in $official){$seen=$true;continue}
+        if($seen -and $p.states[$id] -eq 'normal'){return $true}
+    }
+    return ((@($p.normalOrder|Where-Object {$_ -in $official}) -join '|') -ne ($official -join '|'))
+}
 function Get-ContextPlan($p,$inventory){
     Complete-NormalOrder $p $inventory
     $managed=@(Get-ContextManaged $inventory)
@@ -87,14 +116,8 @@ function Get-ContextPlan($p,$inventory){
             if($p.states[$m.id] -ne $expected){throw "Mantenha o estado oficial de $($m.file): $expected"}
         }
     }
-    $seenOfficial=$false
-    foreach($id in $p.normalOrder){
-        if($id -in $fixed){$seenOfficial=$true}
-        elseif($id -in $managed -and $seenOfficial){throw 'Os oficiais devem permanecer abaixo dos mods comunitarios nesta etapa.'}
-    }
-    if((@($p.normalOrder|Where-Object {$_ -in $fixed}) -join '|') -ne ($fixed -join '|')){throw 'Ordem oficial fixa nesta etapa.'}
     $vipIds=@($p.order|Where-Object {$_ -in $managed})
-    $activeIds=@($vipIds)+@($p.normalOrder|Where-Object {$_ -in $managed})
+    $activeIds=@($vipIds)+@($p.normalOrder|Where-Object {$_ -in $managed -or $_ -in $fixed})
     if(@($activeIds|Select-Object -Unique).Count -ne $activeIds.Count){throw 'Ordem ativa duplicada.'}
     foreach($id in $managed){
         if($p.states[$id] -in 'normal','vip' -and $id -notin $activeIds){throw "Mod ativo sem ordem: $id"}
@@ -103,7 +126,7 @@ function Get-ContextPlan($p,$inventory){
     $active=@($activeIds|ForEach-Object {(Get-ContextPath $byId[$_]).ToLowerInvariant()})
     $vip=@($vipIds|ForEach-Object {(Get-ContextPath $byId[$_]).ToLowerInvariant()})
     # Registration + VIP promotion + base resources; conservative combined path limit.
-    if(($active.Count+$fixed.Count+$vip.Count+2) -gt 63){throw 'Limite combinado de 63 caminhos excedido.'}
+    if(($active.Count+$vip.Count+2) -gt 63){throw 'Limite combinado de 63 caminhos excedido.'}
     Assert-ContextLength (@($vip)+@('./res','kpf:/ubermod')) 'uber_mod_path'
     return @{active=$active;vip=$vip}
 }
@@ -133,7 +156,7 @@ function Compile-Context($store,$inventory,[string]$template){
     if(@($managed|Select-Object -Unique).Count -ne $managed.Count){throw 'Inventario duplicado.'}
     $def=Get-ContextPlan (Resolve-Profile $store $inventory '__default__') $inventory
     $lookup=@{};foreach($m in $inventory.mods){$lookup[$m.id]=$m}
-    $lines=@('-- Generated VMM 0.3.7B-startup-test Context 07',('local vmm_managed = '+(Lua-Array @($managed|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),'local vmm_set = {}','for _, id in ipairs(vmm_managed) do vmm_set[id] = true end',('local vmm_default = '+(Context-PlanText $def)),'local vmm_plans = {')
+    $lines=@('-- Generated VMM 0.3.8 Beta Context 07',('local vmm_managed = '+(Lua-Array @($managed|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),('local vmm_fixed = '+(Lua-Array @((Get-ContextFixed $inventory)|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),'local vmm_set = {}','for _, id in ipairs(vmm_managed) do vmm_set[id] = true end',('local vmm_default = '+(Context-PlanText $def)),'local vmm_plans = {')
     $keys=@{}
     if((Get-ContextEdition $inventory) -eq 'GOG'){
         $allAliases=@{}
@@ -221,7 +244,10 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
         if(Test-Path -LiteralPath $menu){
             foreach($f in Get-ChildItem -LiteralPath $menu -Recurse -File){
                 if($f.FullName -ieq $lua -or ($replaceBridge -and $f.FullName -ieq $shim)){continue}
-                if($f.Extension -in '.lua','.rml','.zip'){throw 'Custom local menu detected. Use a clean installation for this beta.'}
+                if($f.Extension -in '.lua','.rml','.zip'){
+                    if(Test-ValidatedMcmMenuFile $menu $f){continue}
+                    throw ('Custom local menu detected: '+$f.FullName.Substring($menu.TrimEnd('\').Length+1)+'. Unknown menu files will not be overwritten by VMM.')
+                }
             }
         }
         $fresh=$true
@@ -242,6 +268,8 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
     # Register only the union of mods active in at least one saved profile.
     $managed=@(Get-ContextRegistered $store $inventory)
     $ids=@($def.active)+@($managed|ForEach-Object {(Get-ContextPath $byId[$_]).ToLowerInvariant()}|Where-Object {$_ -notin $def.active})
+    $fixedIds=@(Get-ContextFixed $inventory)
+    $unmanaged=@($unmanaged|Where-Object {(Path-ModId $_) -notin $fixedIds})
     $chain=@(foreach($id in $ids){
         $file=Path-ModId $id
         $native=Get-ContextPath $byId[$file]
@@ -256,10 +284,10 @@ function Install-ContextTest($store,$inventory,[string]$game,[string]$template){
             $path=Get-ContextPath $byId[$id]
             if($path.ToLowerInvariant() -in $plan.active){$path}else{'*'+$path}
         })+@($unmanaged)
-        Assert-ContextLength $normalWorst 'mod_path'
+        # Old mod_path byte cap removed for game hotfix 1.1.2.
         Assert-ContextLength (@($plan.vip)+@('./res','kpf:/ubermod')) 'uber_mod_path'
     }
-    Assert-ContextLength $chain 'mod_path'
+        # Old mod_path byte cap removed for game hotfix 1.1.2.
     $next=Set-NormalDeclaration $raw ($chain -join '+')
     $rx=[regex]'(?m)^[ \t]*uber_mod_path[ \t]+[^\r\n]*'
     if($rx.Matches($next).Count -gt 1){throw 'Ambiguous uber_mod_path.'}

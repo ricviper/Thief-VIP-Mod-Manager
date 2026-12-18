@@ -1,8 +1,11 @@
 ﻿function Read-UiPreferences([string]$path){
-    $p=@{version=1;edition='';campaigns=@{}}
+    $p=@{version=1;edition='';campaigns=@{};dateSort=0;sortCol=0;sortDesc=$false}
     if(Test-Path -LiteralPath $path){try{
         $j=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
         if($j.edition -in 'Steam','GOG'){$p.edition=[string]$j.edition}
+        if($j.PSObject.Properties['dateSort'] -and $j.dateSort -in 0,1,2){$p.dateSort=[int]$j.dateSort}
+        if($p.dateSort -gt 0){$p.sortCol=3;$p.sortDesc=$p.dateSort -eq 1}
+        if($j.PSObject.Properties['sortCol'] -and $j.sortCol -in 0,1,2,3 -and $j.sortDesc -is [bool]){$p.sortCol=[int]$j.sortCol;$p.sortDesc=$j.sortDesc}
         if($j.campaigns){foreach($e in 'Steam','GOG'){$prop=$j.campaigns.PSObject.Properties[$e];if($prop -and $prop.Value -is [string]){$p.campaigns[$e]=$prop.Value}}}
     }catch{}}
     return $p
