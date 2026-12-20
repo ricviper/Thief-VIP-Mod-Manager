@@ -1,0 +1,51 @@
+<rml>
+
+    <head>
+        <link type="text/template" href="tpl_menu.rml" />
+        <link type="text/rcss" href="rcss/main.rcss" />
+        <script src="lua/main.lua"></script>
+        <link type="text/rcss" href="rcss/modmenu.rcss" />
+        <script src="lua/modscript.lua"></script><script src="lua/vmm_store.lua"></script><script src="lua/vmm_core.lua"></script>
+        <style>
+        @media (theme: console) {
+            main_link.hide_console {
+                display: none;
+            }
+        }
+        </style>
+    </head>
+    <body template="menu"
+          shock2-ambient="main"
+          onload="main.on_load(document)"
+          onshow="main.on_show(document)">
+        <kex_movie looping="1" />
+        <main_logo>
+            <main_image/>
+        </main_logo>
+        <main_campaign kex-button="face_up" onclick="kex.open_dialog('dialog_campaigns.rml')">
+            <kex_cicon value="ijsb_face_up"/>
+            <div>$main:campaign</div>
+        </main_campaign>
+        <main_user data-model="kex_user">
+            <img data-if="user.image_url != 'user:0'" data-attr-src="user.image_url" />
+            <img data-if="user.image_url == 'user:0'" src="assets/AchievS_Unlocked@2x.dds" />
+            <main_username>{{ user.name }}</main_username>
+        </main_user>
+        <menu_container>
+            <main_items>
+                <main_link data-model="thief_save"
+                           data-if="recent_index >= 0"
+                           data-attr-slot="slots[recent_index].slot"
+                           onclick="main.continue_click(element)">
+                    <span>$main:continue</span>
+                </main_link>
+                <main_link onclick="kex.push_menu('mission_new.rml')" autofocus><span>$main:newGame</span></main_link>
+                <main_link onclick="kex.push_menu('load_game.rml')"><span>$main:loadGame</span></main_link>
+                <main_link onclick="gscript.push_options_menu()"><span>$main:options</span></main_link>
+                <main_link onclick="thief.intro()"><span>$main:intro</span></main_link>
+                <main_link onclick="kex.push_menu('main_extras.rml')"><span>$main:extras</span></main_link>
+                <main_link class="hide_console" onclick="kex.open_dialog('dialog_quit.rml')"><span>$main:quit</span></main_link>
+            </main_items>
+        </menu_container>
+    </body>
+</rml>

@@ -112,3 +112,27 @@ namespace VmmUI {
         }
     }
 }
+namespace VmmUI {
+    // Settings menu only: light blue selection, black selected text.
+    public sealed class SettingsMenuRenderer : ToolStripProfessionalRenderer {
+        private static readonly Color Highlight = Color.FromArgb(166, 213, 255);
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+            Color bg = e.Item.Enabled && e.Item.Selected ? Highlight : e.ToolStrip.BackColor;
+            using (SolidBrush brush = new SolidBrush(bg)) {
+                e.Graphics.FillRectangle(brush, new Rectangle(Point.Empty, e.Item.Size));
+            }
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+            if (e.Item.Enabled && e.Item.Selected) e.TextColor = Color.Black;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) {
+            using (SolidBrush brush = new SolidBrush(e.ToolStrip.BackColor))
+                e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) {
+            using (SolidBrush brush = new SolidBrush(e.ToolStrip.BackColor))
+                e.Graphics.FillRectangle(brush, e.AffectedBounds);
+        }
+    }
+}

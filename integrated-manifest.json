@@ -1,0 +1,37 @@
+{
+    "baseHash":  "FE110325316F4879D29A4D74848C4E15D5F3D19C94A4B1A176AB2FA641F90D08",
+    "files":  [
+                  {
+                      "path":  "main.rml",
+                      "sha256":  "31000C79ACCA67BE2077B70438A90A5C8F4BB04A60149756D992DDCB6CE5D27E"
+                  },
+                  {
+                      "path":  "mods.rml",
+                      "sha256":  "8A3CCE90F82A357A072F6909AE4ABCAE15852061579DC50CB8429413547DEC5F"
+                  },
+                  {
+                      "path":  "lua\\campaign.lua",
+                      "sha256":  "86B66CD2082A110D39C08B39234331DC94D919E1A5DC51E3619A063B33165989"
+                  },
+                  {
+                      "path":  "lua\\modscript.lua",
+                      "sha256":  "63E6CAF373F1D29163DE8872BF8E532D5817AC09ED828D5AE5627FBF9A77B7E5"
+                  },
+                  {
+                      "path":  "lua\\vmm_core.lua",
+                      "sha256":  "CE7077E9D5948F47F16AE63D1B18C99D57611B6C8FD7B532ACE9989F3C224BA6"
+                  },
+                  {
+                      "path":  "lua\\vmm_native_lab.lua",
+                      "sha256":  "146BEAEDB6F0EFE11AF33218CE607064A593CB6086BDEC53A16F038B6142ABA4"
+                  },
+                  {
+                      "path":  "lua\\vmm_store.lua",
+                      "sha256":  "5049C5305E0768112E5E82BBF44F8C4E31AAA47A89C95E82C96049D2D9227F7B"
+                  },
+                  {
+                      "path":  "lua\\vmm_workshop_aliases.lua",
+                      "sha256":  "4350F137D12B2251C75F9034A3F1E88074F56151D07482BCD6980E50E215BD85"
+                  }
+              ]
+}

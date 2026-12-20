@@ -1,4 +1,4 @@
-﻿param([switch]$SmokeTest,[switch]$ContextTest,[string]$Language='',[ValidateSet('Steam','GOG')][string]$SmokeEdition='Steam')
+param([switch]$SmokeTest,[switch]$ContextTest,[string]$Language='',[ValidateSet('Steam','GOG')][string]$SmokeEdition='Steam')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Core.ps1')
 . (Join-Path $PSScriptRoot 'Engine.ps1')
@@ -14,6 +14,7 @@ Initialize-Language $Language $SmokeTest
 . (Join-Path $PSScriptRoot 'UiPreferences.ps1')
 Add-Type -Path (Join-Path $PSScriptRoot 'LinkedFiles.cs')
 . (Join-Path $PSScriptRoot 'WorkshopLinks.ps1')
+. (Join-Path $PSScriptRoot 'SteamAutoSync.ps1')
 $script:uiPrefsPath=Join-Path $env:LOCALAPPDATA 'ThiefVIPPriorityManager\ui-preferences.json'
 $script:uiPrefs=Read-UiPreferences $script:uiPrefsPath
 $script:linkedWorkshop=@{}
@@ -92,7 +93,7 @@ if(Test-Path -LiteralPath $script:storePath){
     }
 }
 $form=New-Object Windows.Forms.Form
-$form.Text=if($ContextTest){'VIP Mod Manager | v0.3.8 Beta'}else{'VIP Mod Manager | v0.3.2 experimental'}
+$form.Text=if($ContextTest){'VIP Mod Manager | v0.4.0 RC1'}else{'VIP Mod Manager | v0.3.2 experimental'}
 $form.ClientSize=New-Object Drawing.Size(1120,744)
 $form.MinimumSize=New-Object Drawing.Size(1136,783)
 $form.StartPosition='CenterScreen'
@@ -119,8 +120,8 @@ function Btn([string]$txt,$x,$y,$w,$h,$action,[bool]$primary=$false){
 }
 $logo=Label 'THIEF VIP' 20 8 420 42 $gold 27;$logo.Font=$logoFont
 $logoSub=Label 'MOD MANAGER' 22 47 450 25 $cream 16;$logoSub.Font=$logoSubFont
-$slogan=Label 'Your mods. Your priorities. Your Thief.' 22 73 500 19 $muted 9;$slogan.Font=[VmmUI.ClassicFonts]::Get('Josefin Sans',10,$uiFallback)
-[void](Label 'v0.3.8 | BETA' 875 30 137 25 $muted 9)
+$slogan=Label 'One manager. Two interfaces. Your Thief.' 22 73 500 19 $muted 9;$slogan.Font=[VmmUI.ClassicFonts]::Get('Josefin Sans',10,$uiFallback)
+[void](Label 'v0.4.0 | RC1' 875 30 137 25 $muted 9)
 $editionBox=New-Object VmmUI.DarkCombo
 $editionBox.DropDownStyle='DropDownList';$editionBox.BackColor=$listSurface;$editionBox.ForeColor=$cream
 [void]$editionBox.Items.Add('Steam');[void]$editionBox.Items.Add('GOG');$editionBox.SelectedItem=$script:edition
@@ -384,7 +385,7 @@ function Load-Current {
     Save-UiPreference $script:edition $id
     $state=Get-EngineState $script:edition
     $origin=if($ContextTest -and (Test-ContextInstalled $script:inventory $script:game)){T 'Integracao instalada - experimental.'}elseif($state){(T 'Integracao instalada - experimental.')}elseif($script:inventory.bridge.known){(T 'Bridge preservada. Aplicar INI = teste normal; VIP nao aplicado.')}else{(T 'Perfil local. Aplicar INI = teste normal; VIP nao aplicado.')}
-    if($script:store.profiles.ContainsKey($id)){$origin=(T 'Perfil individual.')+' '+$origin}elseif($script:store.default){$origin=(T 'Perfil padrao.')+' '+$origin};Set-Status $origin
+    if($ContextTest -and (Test-VMMiOwner $script:game)){$origin="VMMi | Live profiles"};if($script:store.profiles.ContainsKey($id)){$origin=(T 'Perfil individual.')+' '+$origin}elseif($script:store.default){$origin=(T 'Perfil padrao.')+' '+$origin};Set-Status $origin
 }
 function Reload-Inventory {
     if(!(Can-Discard)){return}
@@ -419,10 +420,15 @@ function Reload-Inventory {
             }
         }
         $nativeMerge=@{count=0;skipped=0}
-        if($ContextTest){$nativeMerge=Merge-NativeContextChanges $script:store $new $script:game}
+        $script:vmmiRead=$null
+        if($ContextTest -and (Test-VMMiOwner $script:game)){
+            $script:vmmiRead=Read-VMMiStore $new $script:game
+            $script:store=$script:vmmiRead.store
+            Write-UiLog ("VMMi live profiles read: "+$script:vmmiRead.count+"; missing mods: "+($script:vmmiRead.missing -join ',')+"; unmapped campaigns: "+($script:vmmiRead.unmapped -join ','))
+        }elseif($ContextTest){$nativeMerge=Merge-NativeContextChanges $script:store $new $script:game}
         $script:workshopLocal=@{}
         $wsWarning=''
-        if($ContextTest -and !$SmokeTest -and $script:edition -eq 'Steam'){
+        if($ContextTest -and !$SmokeTest -and $script:edition -eq 'Steam' -and !(Test-VMMiOwner $script:game)){
             $ws=Sync-WorkshopLinks $new $script:game
             $script:workshopLocal=$ws.map
             if($ws.map.Count){
@@ -493,6 +499,12 @@ function Change-State([string]$state){
     Complete-NormalOrder $script:p $script:inventory
     $script:dirty=$true;Paint-Profile;Set-Status (T 'Alteracoes nao salvas.')
 }
+function Save-CurrentStore($next){
+    if($ContextTest -and (Test-VMMiOwner $script:game)){
+        if(!$script:vmmiRead){throw 'Refresh integrated profiles before saving.'}
+        $script:vmmiRead=Write-VMMiStore $next $script:inventory $script:game $script:vmmiRead.payload
+    }else{Write-Store $next $script:storePath}
+}
 function Set-GlobalSelection([string]$state){
     if($script:dirty){Set-Status (T 'Save before global') 'warning';return}
     $ids=@(Get-SelectedMods)
@@ -501,7 +513,7 @@ function Set-GlobalSelection([string]$state){
     try{
         $next=New-GlobalModStore $script:store $script:inventory $ids $state
         if($ContextTest){[void](Compile-Context $next $script:inventory (Join-Path $PSScriptRoot 'ContextRuntime.lua'))}
-        Write-Store $next $script:storePath;$script:store=$next;Load-Current;Set-Status (T 'Global saved') 'success'
+        Save-CurrentStore $next;$script:store=$next;Load-Current;Set-Status (T 'Global saved') 'success'
     }catch{Notify-Error $_}
 }
 function Select-QueueId([string]$id){foreach($item in @($list.SelectedItems)){$item.Selected=$false}
@@ -549,7 +561,7 @@ function Reset-Current {
         $next=New-Store
         $next.default=if($global){New-OfficialDefault $script:inventory}else{Copy-Profile $script:store.default}
         foreach($id in $script:store.profiles.Keys){if($id -ne $current){$next.profiles[$id]=Copy-Profile $script:store.profiles[$id]}}
-        Write-Store $next $script:storePath
+        Save-CurrentStore $next
         $script:store=$next;Load-Current;Show-Saved
         if($global){Set-Status (T 'Default reset not applied') 'success'}else{Set-Status (T 'Perfil individual removido. Campanha usa o padrao.') 'success'}
     }catch{Notify-Error $_}
@@ -565,7 +577,7 @@ function Commit-Profile([bool]$all,[switch]$SilentToast){
         if((Get-CurrentCampaignId) -eq '__default__' -and !$all){$next.default=Copy-Profile $script:p}else{Save-Profile $next $script:p (Get-CurrentCampaignId) $all}
         $engineState=Get-EngineState $script:edition
         
-        Write-Store $next $script:storePath
+        Save-CurrentStore $next
         $script:store=$next;$script:dirty=$false
         Update-Capacity
         if(!$SilentToast){Show-Saved}
@@ -591,7 +603,7 @@ function Import-Profiles {
         $next=Read-Store $d.FileName
         if(Confirm-Action (T 'Substituir os perfis salvos pelos perfis importados?')){
             
-            Write-Store $next $script:storePath;$script:store=$next;Load-Current;Show-Saved;Set-Status (T 'Perfis importados.') 'success'
+            Save-CurrentStore $next;$script:store=$next;Load-Current;Show-Saved;Set-Status (T 'Perfis importados.') 'success'
         }
     }catch{Notify-Error $_}}
     $d.Dispose()
@@ -664,6 +676,25 @@ function Read-CurrentVIP {
     Set-Status ((T 'VIP read') -f ($missing -join ', '))
 }
 function Install-Current([switch]$AllCampaigns) {
+    if($ContextTest -and (Test-VMMiOwner $script:game)){
+        if(!$script:p -or !$script:inventory){return}
+        if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){Set-Status (T 'Close game before apply') 'warning';return}
+        if(($script:dirty -or $AllCampaigns) -and !(Confirm-OrderAdvisory)){return}
+        if($AllCampaigns -and !(Confirm-Action (T 'Substituir TODOS os perfis individuais pelo atual? Ele sera o padrao tambem para novas campanhas.'))){return}
+        try{
+            $candidate=New-Store
+            $candidate.default=Copy-Profile $script:store.default
+            foreach($id in $script:store.profiles.Keys){$candidate.profiles[$id]=Copy-Profile $script:store.profiles[$id]}
+            $id=Get-CurrentCampaignId
+            if($AllCampaigns){$candidate.default=Copy-Profile $script:p;$candidate.profiles=@{}}
+            elseif($script:dirty){if($id -eq '__default__'){$candidate.default=Copy-Profile $script:p}else{Save-Profile $candidate $script:p $id $false}}
+            Save-CurrentStore $candidate
+            $script:store=$script:vmmiRead.store;$script:dirty=$false
+            Load-Current;Show-Applied
+            Set-Status "VMMi | Shared profiles saved. Applied on next game launch." 'success'
+        }catch{Notify-Error $_}
+        return
+    }
     if($ContextTest){
 
         if(!$script:inventory -or !$script:p){return}
@@ -767,6 +798,7 @@ function Install-Current([switch]$AllCampaigns) {
     }catch{Notify-Error $_}
 }
 function Restore-CurrentEngine {
+    if($ContextTest -and (Test-VMMiOwner $script:game)){Set-Status "VMMi | Integrated runtime protected." 'warning';return}
     if(!(Test-Path -LiteralPath (Get-ContextStatePath $script:edition)) -and !(Test-Path -LiteralPath (Get-EngineStatePath $script:edition)) -and !(Test-Path -LiteralPath (Get-NativeTestStatePath $script:edition))){
         Set-Status (T 'Already restored') 'success'
         return
@@ -844,7 +876,7 @@ $combo.Add_SelectedIndexChanged({
     }
     Load-Current
 })
-if($ContextTest){$install.Text=(T 'Apply save button'); $form.Text='VIP Mod Manager | v0.3.8 Beta'}
+if($ContextTest){$install.Text=(T 'Apply save button'); $form.Text='VIP Mod Manager | v0.4.0 RC1'}
 function Show-VipHelp {
     $h=New-Object Windows.Forms.Form
     $h.Text=T 'O que e VIP?';$h.ClientSize=[Drawing.Size]::new(700,345);$h.FormBorderStyle='FixedDialog';$h.MaximizeBox=$false;$h.MinimizeBox=$false;$h.StartPosition='CenterParent';$h.BackColor=$dark;$h.ForeColor=$cream;$h.Font=$form.Font
@@ -876,9 +908,51 @@ function Show-VipHelp {
     $h.Dispose()
 }
 foreach($ctl in @($pick,$help,$restore,$read,$cfgBtn)){$ctl.Visible=$false}
+function Manage-Integrated {
+    try{
+        if($script:edition -ne 'Steam' -or !$script:game){throw (T 'VMMi Steam only')}
+        if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw (T 'Close game before apply')}
+        if($script:dirty){throw (T 'Save before global')}
+        $installed=Test-VMMiOwner $script:game
+        $legacy=Test-Path -LiteralPath (Get-ContextStatePath $script:edition)
+        $mode=if($installed){'Uninstall-Integrated.ps1'}elseif($legacy){'Migrate-Desktop.ps1'}else{'Install-Integrated.ps1'}
+        $helper=Join-Path $PSScriptRoot $mode
+        $check=& $helper -Game $script:game -CheckOnly
+        if($check.Status -ne 'Ready'){throw 'Integrated preflight failed.'}
+        $message=if($installed){T 'VMMi remove confirm'}elseif($legacy){T 'VMMi migrate confirm'}else{T 'VMMi install confirm'}
+        if($installed -and $check.AutoSync){$message+=[Environment]::NewLine+[Environment]::NewLine+(T 'VMMi exit Steam')}
+        if(!(Confirm-Action $message)){return}
+        $result=& $helper -Game $script:game
+        $expected=if($installed){'Uninstalled'}elseif($legacy){'Migrated'}else{'Installed'}
+        if($result.Status -ne $expected){throw 'Unexpected integrated operation result.'}
+        Write-UiLog ("VMMi lifecycle: "+$result.Status+"; "+($result|ConvertTo-Json -Compress -Depth 4))
+        $message=if($installed){T 'VMMi removed'}else{T 'VMMi installed'}
+        [void][Windows.Forms.MessageBox]::Show($message,'VMM','OK','Information')
+        # Do not refresh using a stale store after changing runtime ownership.
+        $script:dirty=$false
+        $form.Close()
+    }catch{Notify-Error $_}
+}
+function Configure-IntegratedWorkshop {
+    try{
+        if($script:edition -ne 'Steam' -or !(Test-VMMiOwner $script:game)){throw 'Steam + VMM Integrated required.'}
+        $cfg=Get-VMMSteamConfig
+        $launcher=Join-Path $PSScriptRoot 'Start-VMMi.ps1'
+        $preview=Get-VMMSteamLaunchEdit ([IO.File]::ReadAllText($cfg)) $launcher
+        $disable=!$preview.changed
+        $action=if($disable){'Disable Workshop AutoSync?'}else{'Enable Workshop AutoSync?'}
+        $message=$action+[Environment]::NewLine+[Environment]::NewLine+'Exit Steam completely using Steam > Exit, then click Yes. Your existing game arguments are preserved. VMM will not change any other Steam settings.'
+        if(!(Confirm-Action $message)){return}
+        $result=Set-VMMSteamAutoSync $cfg $launcher -Disable:$disable
+        $message=if($disable){'Workshop AutoSync disabled. Restart Steam.'}else{'Workshop AutoSync enabled. Restart Steam and click Play normally.'}
+        Set-Status $message 'success'
+        [void][Windows.Forms.MessageBox]::Show($message,'VMM','OK','Information')
+    }catch{Notify-Error $_}
+}
 $gear=Btn '' 1063 22 35 35 {$settingsMenu.Show($gear,0,$gear.Height)};$gear.IconKind='gear';$gear.AccessibleName=T 'Configuracoes';$tip.SetToolTip($gear,(T 'Configuracoes'))
 $settingsMenu=New-Object Windows.Forms.ContextMenuStrip
 $settingsMenu.Font=$form.Font;$settingsMenu.BackColor=$panel;$settingsMenu.ForeColor=$cream
+$settingsMenu.Renderer=[VmmUI.SettingsMenuRenderer]::new()
 $commands=@(
     @{key='Localizar jogo';action={Select-Game}},
     @{key='Config. INI';action={Select-Config}},
@@ -886,12 +960,27 @@ $commands=@(
     @{key='Importar perfis';action={Import-Profiles}},
     @{key='Exportar perfis';action={Export-Profiles}},
     @{key='Diagnostico';action={Show-Diagnostics}},
+    @{key='VMMi manage';action={Manage-Integrated}},
+    @{key='Workshop AutoSync';action={Configure-IntegratedWorkshop}},
     @{key='Restaurar';action={Restore-CurrentEngine}},
     @{key='O que e VIP?';action={Show-VipHelp}},
     @{key='GitHub Repository';action={Start-Process 'https://github.com/ricviper/Thief-VIP-Mod-Manager'}},
     @{key='Apply save all';action={if($ContextTest){Install-Current -AllCampaigns}else{Commit-Profile $true}}}
 )
-foreach($cmd in $commands){$item=$settingsMenu.Items.Add((T $cmd.key));$item.Add_Click($cmd.action)}
+foreach($cmd in $commands){
+    $item=$settingsMenu.Items.Add((T $cmd.key));$item.Tag=$cmd.key;$item.Add_Click($cmd.action)
+}
+$settingsMenu.Add_Opening({
+    $available=$script:edition -eq 'Steam' -and [bool]$script:game
+    $owned=$available -and (Test-VMMiOwner $script:game)
+    foreach($item in $settingsMenu.Items){
+        if($item.Tag -eq 'VMMi manage'){
+            $item.Enabled=$available
+            $item.Text=if($owned){T 'VMMi remove'}else{T 'VMMi install'}
+        }
+        if($item.Tag -eq 'Workshop AutoSync'){$item.Enabled=$owned}
+    }
+})
 $vipInfo=Btn '?' 677 580 35 35 {Show-VipHelp}
 $tip.SetToolTip($search,(T 'Search cue'));$tip.SetToolTip($vipInfo,(T 'O que e VIP?'));$tip.SetToolTip($up,(T 'Subir'));$tip.SetToolTip($down,(T 'Descer'))
 $up.Font=[Drawing.Font]::new('Segoe UI',16,[Drawing.FontStyle]::Bold);$down.Font=$up.Font
@@ -975,7 +1064,7 @@ function Install-ModPaths([string[]]$paths){
         $copied=@()
         try{
             foreach($file in $items){$target=Join-Path $dest ([IO.Path]::GetFileName($file));[IO.File]::Copy($file,$target,$false);$copied+=$target}
-            Write-Store $next $script:storePath
+            Save-CurrentStore $next
         }catch{foreach($target in $copied){Remove-Item -LiteralPath $target -ErrorAction SilentlyContinue};throw}
         $script:store=$next;Reload-Inventory
         $script:installExpanded=$false;Update-InstallLayout

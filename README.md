@@ -1,37 +1,49 @@
-﻿# VIP Mod Manager (VMM) — v0.3.8 Beta
-### For Thief: The Dark Project Remastered
-**Your mods. Your priorities. Your Thief.**
+# VIP Mod Manager v0.4.0 RC1
+### Thief: The Dark Project Remastered
+**One manager. Two interfaces. Your Thief.**
 
-Independent, free, open-source Windows mod manager by Thief VIP Studio. From Taffers, for Taffers.
+An independent, open-source Windows mod manager by Thief VIP Studio / Conselho dos Guardioes. From Taffers, for Taffers.
 
-[Releases](https://github.com/ricviper/Thief-VIP-Mod-Manager/releases) | [Português brasileiro](README-PTBR.md) | [Workshop guide](WORKSHOP.md) | [Changelog](CHANGELOG.md)
+[Português brasileiro](README-PTBR.md) | [Workshop guide](WORKSHOP.md) | [Changelog](CHANGELOG.md)
 
-## Features
-- Independent campaign profiles and a default profile. ON, OFF and VIP states; VIP overrides campaign resources. Configure once, switch campaigns in-game.
-- Automatic campaign and mod detection, startup synchronization, load-order controls, search and date sorting. Official resources are protected and hidden in a separate drawer.
-- Multi-select and batch actions, apply a selected mod across campaigns, or apply the entire current profile to all campaigns.
-- Smart Mod Installer: drag and drop a supported KPF, ZIP containing a KPF, or a recognized mod resource folder. Executable installers are not run.
-- Steam Workshop: automatic zero-copy local hard links for supported mod archives on the same NTFS volume, safe identity-based replacement and confirmed unsubscribe cleanup on Apply & Save. Workshop campaigns remain separate.
-- Steam/GOG edition detection and separate profiles; import/export profiles and ModLists; backups, restore and four UI languages (EN, PT-BR, RU, zh-Hans).
+## What is VMM?
+VMM Desktop (VMMd) configures mods outside the game. VMM Integrated (VMMi) extends the native Extras > Mods menu. Once integrated, both interfaces share campaign profiles and VIP priorities. Configure the Dark Project, The Black Parade, Endless Rain and other supported campaigns independently. The active campaign's profile is applied automatically when switching campaigns.
 
-## Installation and upgrade
-1. Extract the entire release ZIP into a writable folder. Keep your previous version and profile backups until satisfied.
-2. Start Thief once and close it. Use game hotfix 1.1.2 or newer.
-3. Add **-local** in Steam Properties > General > Launch Options. On GOG append it after the quoted executable in a shortcut target, e.g. "C:\Games\Thief The Dark Project Remastered\Thief1Remastered.exe" -local.
-4. Launch **Thief VIP Mod Manager.vbs**. Uses Windows PowerShell 5.1 and WinForms on Windows 10/11. Execution policy is process-scoped.
-5. Select Steam or GOG, choose a campaign, set mod states and order, then **Apply & Save** with Thief closed. Repeat as needed. Use the gear menu's **Apply & save for all** to replace individual profiles with the current profile.
-6. Start Thief with -local. VMM does not need to remain open.
-7. Reset profile returns an individual campaign to the saved default; resetting the default retains individual overrides and restores official resources in the default. Apply & Save to update the game.
-8. Gear > Restore installation removes VMM integration and restores previous load declarations, preserving mod archives and saved profiles. Apply & Save to reactivate.
+- Enable, disable, reorder and assign VIP priority to mods.
+- VIP allows resources such as translations and HD replacements to override campaign resources. Use Normal for ordinary mods.
+- Automatic inventory detection, per-campaign profiles and a default profile.
+- Desktop UI in English, Brazilian Portuguese, Russian and Simplified Chinese; added integrated controls in English.
+- Workshop recognition and optional automatic hard-link synchronization on Steam.
+- Import/export ModLists, local backups, protected official resources.
+- Install, migrate and uninstall VMMi from the Desktop settings menu; recover archived integrated profiles on reinstall.
 
-## Compatibility and limits
-The previous beta was tested on Steam and GOG. This release's full live regression cycle was performed on Steam; GOG users are invited to test the new version. Windows only; native Linux/Steam Deck UI is not validated. Local FMs must have a valid campaigninfo.json in ZIP/KPF format. Steam and GOG can share the INI; restore the active edition before switching integration if so.
+## Requirements and support
+Windows 10/11 with Windows PowerShell 5.1, WinForms and Windows Script Host. Extract the entire ZIP to a writable permanent folder. The integrated mode is validated locally on the Steam build supported by the included SHA-256 manifest. If the game updates, the installer refuses an unknown base.kpf. GOG Desktop support is inherited from earlier versions; the new integrated mode and current RC have not been homologated on GOG. VMMi installation and AutoSync are Steam-only in this RC.
 
-Game hotfix 1.1.2 removed the old normal mod_path byte cap. VMM retains conservative limits of 255 VIP bytes and 63 combined paths. Community mod order is verified where the native model exposes it; the relative order of hidden official resources is not guaranteed. Date sorting uses local file creation time, not publication time, and does not affect priority.
+## Quick start (Steam)
+1. Start the game once, then close it. Under Steam > game Properties > General > Launch Options, add **-local** while keeping existing arguments. Optional: -skipmovies.
+2. Run **Thief VIP Mod Manager.vbs**, select Steam and locate your game if necessary.
+3. Choose either mode:
+   - Desktop only: configure each campaign and click Apply & Save with the game closed. The desktop runtime applies saved profiles at startup and campaign selection.
+   - Integrated: use the gear menu > Install VMMi. If a supported Desktop runtime already exists, the installer migrates its applied profiles. Close any other VMM windows before migrating.
+4. After installing VMMi, launch Thief normally. Open Extras > Mods, configure your current campaign and apply changes. Switch campaigns to configure them independently. Close the game normally before reopening VMMd; its refresh reads the shared profiles. Do not use both interfaces to edit profiles simultaneously.
+5. Optional: gear menu > Workshop AutoSync. Completely exit Steam when prompted, confirm, then restart Steam. See WORKSHOP.md.
 
-Unknown local menu scripts are protected. A specifically validated MCM menu revision is allowed, with exact file hashes; other revisions may require further compatibility testing. Do not combine independent VIP priority writers. Automatic Workshop dependency resolution is not implemented. See WORKSHOP.md for limits and troubleshooting.
+## Removing or reinstalling VMMi
+Close Thief. Gear menu > Uninstall VMMi. Exit Steam too if AutoSync is enabled. The uninstaller removes owned overrides and owned Workshop links, archives integrated profiles and restores supported original MCM files. It does not delete saves or third-party KPFs. Existing native mod selections may remain; VIP promotion is removed. Reinstall VMMi from the gear menu to recover the archived profiles. If a referenced mod/campaign is absent, or the combined metadata exceeds the storage limit, recovery refuses the operation rather than losing data. Keep the same game/config paths for automatic recovery.
 
-## Feedback
-Report VMM version, edition/build, campaign, mod states, reproduction steps and relevant [VMM CONTEXT 07] lines from kexengine.log. Remove personal information. Profiles and backups are stored in %LOCALAPPDATA%\ThiefVIPPriorityManager. No telemetry or automatic log upload. No game assets distributed.
+Restore Installation is the separate legacy Desktop-runtime restoration action. Do not use VIP Bridge or another priority writer concurrently. An unrecognized local override is protected, not overwritten.
 
-MIT license. Not affiliated with or endorsed by Nightdive Studios or the rights holders.
+## MCM compatibility
+MCM is optional and is not included. Install it according to its author's instructions **before** installing VMMi. The installer recognizes the exact locally validated MCM revision, merges the required menu hooks and marks VMM metadata as non-config data. Other revisions or modified files may be refused. If installing/updating MCM after VMMi, uninstall VMMi first. Uninstalling VMMi restores the verified original MCM files and retains MCM settings. Compatibility does not imply endorsement by the MCM author.
+
+## Limits and feedback
+Integrated profiles share a 960-byte archived metadata budget with MCM. The conservative VIP chain limit is 255 bytes; the Desktop compiler also checks the combined path count. VMMi does not implement dependency resolution or guarantee that every mod combination is compatible. Use shorter mod filenames or fewer active mods if a limit is reached; do not rename Workshop-managed aliases manually. Local FM support expects recognized ZIP/KPF archives with campaign metadata.
+
+The RC passed local functional tests on Steam: clean install, persistence, shared profiles, Workshop AutoSync, unsubscribe cleanup, uninstall, legacy migration, and MCM coexistence. Interface installation/uninstallation, profile recovery, and four Desktop languages were also exercised. The combined legacy migration + MCM path and GOG still need broader validation.
+
+Report edition, build, VMM version, campaign, mods, steps and relevant VMM CORE / VMM CONTEXT log lines. Remove personal information from logs before sharing. Backups and logs live under %LOCALAPPDATA%\ThiefVIPPriorityManager. No telemetry or automatic log upload.
+
+Repository: https://github.com/ricviper/Thief-VIP-Mod-Manager
+
+MIT license. Independent project; not affiliated with Nightdive Studios.

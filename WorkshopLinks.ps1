@@ -1,4 +1,4 @@
-﻿# Workshop local mounting for the v0.3.8 beta.
+﻿# Workshop local mounting for the v0.3.8 preview.
 # Only valid standalone mod archives; never campaigns. Never overwrite unrelated files.
 function Sync-WorkshopLinks($inventory,[string]$game){
     $result=@{map=@{};created=0;updated=0;warnings=@();orphans=@{}}

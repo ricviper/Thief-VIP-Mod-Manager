@@ -1,19 +1,23 @@
-﻿# Steam Workshop integration — v0.3.8 Beta
-
+# Steam Workshop AutoSync
 ## English
-Subscribe in Steam, wait for the download, close Thief and refresh VMM. Supported single-archive Workshop mods receive a local alias vmm_ws_ITEM_ID.kpf through a real NTFS hard link; no archive data is copied. Configure ON or VIP as needed and Apply & Save. A blue WORKSHOP badge identifies linked entries. Workshop FMs are not converted.
+VMM identifies Workshop campaigns and mods independently. Some mods can appear mounted but fail to apply their scripts or DML resources when loaded directly from Workshop. A local NTFS hard link solved this in our TDS HUD and Visual Sound tests. Hard links refer to the same archive bytes without copying the data.
 
-VMM checks file identity, not just names. It can reuse an existing manual hard link without claiming ownership, and update its own link if Steam replaces the source. Live Steam replacement during an update is not yet validated; the behavior is covered by automated tests. If you unsubscribe, refresh and Apply & Save: VMM verifies Steam's manifest, completed downloads and missing source, removes the owned alias from all profiles/runtime, then removes only its own link. Manual links and unrelated files remain. If Steam state is ambiguous, VMM retains the link and warns. Never edit linked archives.
+### Setup
+1. Subscribe to the mod and wait for Steam to complete the download.
+2. Install VMMi via the Desktop gear menu.
+3. Choose Workshop AutoSync in the gear menu. Exit Steam completely when prompted and confirm. Restart Steam.
+4. Play normally. The existing VMM launcher prepares verified local aliases before the original game command. Original launch arguments are retained; no separate background service runs.
+5. In Extras > Mods, choose the local [Workshop] entry. Use Normal unless VIP is required. Apply for each desired campaign.
 
-Both paths must be on the same compatible NTFS volume. Cross-volume, permission, multi-archive or unsupported layout cases may require author-approved manual installation. VMM does not silently copy archives or resolve dependencies. Do not run the game while applying. Normal is recommended unless VIP is necessary.
+AutoSync is opt-in. It creates and maintains owned links for supported, unambiguous mod archives on the same compatible NTFS volume, migrates eligible profile references and removes confirmed unsubscribed owned links. It does not link campaigns. Existing unowned files are protected. Never edit the linked KPF or rename a managed alias. Do not move the VMM folder while AutoSync is enabled; disable it first.
 
-Discovery: direct Workshop loading did not execute the expected TDS HUD database modification and script, even with VIP. A local hard link fixed the tested case, and real gameplay confirmed TDS HUD rendering. Not a claim of universal mod compatibility.
+Unsupported archives, volumes, name conflicts, unsettled Steam downloads or custom launch wrappers may require manual resolution. A preparation error is logged and the original game command can still launch. Direct Workshop compatibility is not guaranteed. Follow mod authors' instructions.
+
+With VMMd alone, refresh inventory with the game closed to prepare eligible Workshop links. With VMMi, enable AutoSync for automatic preparation before launch.
 
 ## Português brasileiro
-Inscreva-se no Steam, aguarde o download, feche Thief e atualize o VMM. Mods Workshop de arquivo único compatível recebem um alias local vmm_ws_ID.kpf via Hard Link NTFS real, sem copiar dados. Configure ON ou VIP e clique em Aplicar e salvar. O selo azul WORKSHOP identifica os vínculos. FMs não são convertidas.
+Inscreva-se no Workshop, aguarde o download, instale o VMMi e habilite Workshop AutoSync na engrenagem do VMMd. Feche a Steam quando solicitado, confirme e reinicie a Steam. Inicie o Thief normalmente. Em Extras > Mods, utilize a entrada local identificada como [Workshop]. Aplique o perfil desejado.
 
-O VMM verifica identidade do arquivo, reutiliza vínculos manuais sem assumir sua propriedade e pode atualizar seus próprios links quando a Steam substitui o arquivo. A substituição foi testada de forma automatizada, ainda não em atualização real da Steam. Ao cancelar a inscrição, atualize e aplique: após verificar o manifesto, a conclusão dos downloads e a ausência do arquivo, o VMM limpa perfis e runtime e remove apenas o vínculo que criou. Links manuais e arquivos alheios são preservados. Se a situação da Steam for ambígua, mantém o vínculo e avisa. Nunca edite um arquivo vinculado.
+O VMM utiliza Hard Links NTFS no mesmo volume, sem duplicar os dados. Apenas vínculos próprios e verificados são gerenciados. Campanhas não são vinculadas. A preparação atualiza referências elegíveis e remove vínculos próprios quando o cancelamento da inscrição é confirmado. Arquivos desconhecidos não são sobrescritos. Não edite nem renomeie os KPFs vinculados.
 
-As pastas devem estar no mesmo volume NTFS. Outros discos, permissões ou formatos não suportados podem exigir instalação manual autorizada pelo autor. Não há cópia automática nem resolução de dependências. Utilize ON sempre que possível, VIP quando necessário.
-
-Descobrimos que o TDS HUD não executava seus scripts e DML por carregamento direto do Workshop, mesmo em VIP. O Hard Link resolveu o caso confirmado em jogo; não garante compatibilidade universal.
+Desative o AutoSync antes de mover o VMM. Não há serviço em segundo plano. Volumes incompatíveis, conflitos ou downloads incompletos podem exigir intervenção. No modo Desktop sem VMMi, atualize o inventário com o jogo fechado.

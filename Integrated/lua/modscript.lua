@@ -1,0 +1,1 @@
+-- VMMi: desktop runtime migrated; VMMi owns campaign loading.

@@ -1,4 +1,4 @@
-﻿# Exact SHA-256 of both Lua files from the published Brazilian VIP Bridge v1.0 ZIP.
+# Exact SHA-256 of both Lua files from the published Brazilian VIP Bridge v1.0 ZIP.
 function Test-PublishedBridge([string]$game){
     $lua=Join-Path $game 'local\menu\lua\modscript.lua'
     $shim=Join-Path $game 'local\menu\lua\cdg_bridge.lua'
@@ -156,7 +156,7 @@ function Compile-Context($store,$inventory,[string]$template){
     if(@($managed|Select-Object -Unique).Count -ne $managed.Count){throw 'Inventario duplicado.'}
     $def=Get-ContextPlan (Resolve-Profile $store $inventory '__default__') $inventory
     $lookup=@{};foreach($m in $inventory.mods){$lookup[$m.id]=$m}
-    $lines=@('-- Generated VMM 0.3.8 Beta Context 07',('local vmm_managed = '+(Lua-Array @($managed|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),('local vmm_fixed = '+(Lua-Array @((Get-ContextFixed $inventory)|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),'local vmm_set = {}','for _, id in ipairs(vmm_managed) do vmm_set[id] = true end',('local vmm_default = '+(Context-PlanText $def)),'local vmm_plans = {')
+    $lines=@('-- Generated VMM 0.3.7B-startup-test Context 07',('local vmm_managed = '+(Lua-Array @($managed|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),('local vmm_fixed = '+(Lua-Array @((Get-ContextFixed $inventory)|ForEach-Object {(Get-ContextPath $lookup[$_]).ToLowerInvariant()}))),'local vmm_set = {}','for _, id in ipairs(vmm_managed) do vmm_set[id] = true end',('local vmm_default = '+(Context-PlanText $def)),'local vmm_plans = {')
     $keys=@{}
     if((Get-ContextEdition $inventory) -eq 'GOG'){
         $allAliases=@{}
@@ -486,4 +486,155 @@ function Merge-NativeContextChanges($store,$inventory,[string]$game){
         if($id -notin $result.changed){$result.changed+=$id}
     }
     return $result
+}
+
+# VMMi is authoritative while its integrated runtime owns campaign loading.
+function Test-VMMiOwner([string]$game){
+    $path=Join-Path $game 'local\menu\lua\modscript.lua'
+    $core=Join-Path $game 'local\menu\lua\vmm_core.lua'
+    return ((Test-Path -LiteralPath $core -PathType Leaf) -and (Test-Path -LiteralPath $path -PathType Leaf) -and ([IO.File]::ReadAllText($path) -match '^-- VMMi: desktop runtime migrated; VMMi owns campaign loading\.'))
+}
+function Convert-VMMiToken([string]$token){
+    if($token -cnotmatch '^[mwx][A-Za-z0-9_.%-]+$' -or $token -match '%(?![0-9A-F]{2})'){throw 'Invalid VMMi identifier.'}
+    $tag=$token.Substring(0,1)
+    $value=[Uri]::UnescapeDataString($token.Substring(1))
+    if(!$value -or $value -match '[\x00-\x1f\x7f]'){throw 'Invalid VMMi identifier.'}
+    switch -CaseSensitive ($tag){
+        'm' {return 'kpf:/mods/'+$value}
+        'w' {if($value -notmatch '^\d+$'){throw 'Invalid Workshop identifier.'};return 'workshop:'+$value}
+        'x' {return $value}
+    }
+}
+function Read-VMMiStore($inventory,[string]$game){
+    if(!(Test-VMMiOwner $game)){return $null}
+    if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Close Thief before reading integrated profiles.'}
+    $cfg=Join-Path (Split-Path $inventory.config -Parent) 'kexengine.cfg'
+    $raw=[IO.File]::ReadAllText($cfg)
+    $match=[regex]::Matches($raw,'(?m)^[ \t]*seta?[ \t]+g_region[ \t]+"(MCM1\|[^"\r\n]*)"[ \t]*\r?$')
+    if($match.Count -ne 1){throw 'VMMi archived configuration unavailable.'}
+    $values=[regex]::Matches($match[0].Groups[1].Value,'(?:\||;)vmm_profiles_v1=([^;]+)')
+    if($values.Count -ne 1){throw 'VMMi profile data unavailable.'}
+    $payload=$values[0].Groups[1].Value
+    if($payload -cnotmatch '^V1(?:@[^@!]+![^@]*)+@END$'){throw 'Unsupported VMMi profile format.'}
+    $candidate=New-Store
+    $base=New-OfficialDefault $inventory
+    $known=@{};foreach($m in $inventory.mods){$known[$m.id]=$m}
+    $seen=@{};$missing=@();$unmapped=@()
+    $parts=$payload.Split('@')
+    for($i=1;$i -lt $parts.Count-1;$i++){
+        $pair=$parts[$i].Split('!')
+        if($pair.Count -ne 2){throw 'Invalid VMMi profile.'}
+        $alias=Convert-VMMiToken $pair[0]
+        $key=$alias
+        if($alias -ne '__default__'){
+            $matches=@($inventory.campaigns|Where-Object{
+                if($_.source -eq 'Workshop'){$_.id -eq $alias}
+                elseif($_.source -eq 'Base'){$_.title -eq $alias}
+                else{[IO.Path]::GetFileName($_.path) -eq ($alias -replace '^fms/','')}
+            })
+            if($matches.Count -gt 1){throw "Ambiguous VMMi campaign: $alias"}
+            if($matches.Count -eq 1){$key=$matches[0].id}else{$unmapped+=$alias;continue}
+        }
+        if($seen.ContainsKey($key)){throw "Duplicate VMMi campaign: $key"}
+        $seen[$key]=$true
+        $profile=Copy-Profile $base
+        $vip=@();$normal=@();$used=@{}
+        if($pair[1]){
+            foreach($token in $pair[1].Split(',')){
+                if($token -cnotmatch '^[nv][mwx].+$'){throw 'Invalid VMMi mod state.'}
+                $id=Path-ModId (Convert-VMMiToken $token.Substring(1))
+                if(!$id -or $used.ContainsKey($id)){throw 'Invalid or duplicate VMMi mod.'}
+                $used[$id]=$true
+                if(!$known.ContainsKey($id)){$missing+=$id}
+                elseif((Test-Protected $known[$id]) -or (Test-ConfigurableOfficial $known[$id])){continue}
+                if($token[0] -ceq 'v'){$profile.states[$id]='vip';$vip+=$id}
+                else{$profile.states[$id]='normal';$normal+=$id}
+            }
+        }
+        $profile.order=$vip
+        $profile.normalOrder=@($normal)+@($base.normalOrder|Where-Object {$_ -notin $normal -and $_ -notin $vip})
+        Complete-NormalOrder $profile $inventory
+        if($key -eq '__default__'){$candidate.default=$profile}else{$candidate.profiles[$key]=$profile}
+    }
+    if(!$candidate.default){$candidate.default=Copy-Profile $base}
+    return @{store=$candidate;missing=@($missing|Select-Object -Unique);unmapped=@($unmapped|Select-Object -Unique);count=$seen.Count;payload=$payload}
+}
+
+function Pack-VMMiId([string]$id){
+    $tag='x';$value=$id
+    if($id -cmatch '^kpf:/mods/(.+)$'){$tag='m';$value=$Matches[1]}
+    elseif($id -cmatch '^workshop:(\d+)$'){$tag='w';$value=$Matches[1]}
+    if(!$value -or $value -match '[\x00-\x1f\x7f]' -or [Text.Encoding]::UTF8.GetByteCount($id) -gt 512){throw 'Invalid VMMi identifier.'}
+    $encoded=-join @([Text.Encoding]::UTF8.GetBytes($value)|ForEach-Object{if([string][char]$_ -cmatch '^[A-Za-z0-9_.-]$'){[string][char]$_}else{'%{0:X2}' -f $_}})
+    return $tag+$encoded
+}
+function Get-VMMiAlias($inventory,[string]$key){
+    if($key -eq '__default__'){return $key}
+    $c=@($inventory.campaigns|Where-Object id -eq $key)
+    if($c.Count -ne 1){throw "Unknown campaign: $key"}
+    if($c[0].source -eq 'Workshop'){return $c[0].id}
+    if($c[0].source -eq 'Base'){return $c[0].title}
+    return [IO.Path]::GetFileName($c[0].path)
+}
+function Get-VMMiPlanTokens($profile,$inventory){
+    $plan=Get-ContextPlan (Copy-Profile $profile) $inventory
+    $official=@('thiefee.kpf','t1rsfx.kpf','t1fixed.kpf','ttm_hd.kpf')
+    foreach($path in $plan.active){
+        if((Path-ModId $path) -in $official){continue}
+        $flag=if($path -in $plan.vip){'v'}else{'n'}
+        $flag+(Pack-VMMiId $path)
+    }
+}
+function Write-VMMiStore($store,$inventory,[string]$game,[string]$expectedPayload){
+    if(!(Test-VMMiOwner $game)){throw 'Integrated runtime ownership changed.'}
+    if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Close Thief before applying shared profiles.'}
+    $cfg=Join-Path (Split-Path $inventory.config -Parent) 'kexengine.cfg'
+    $raw=[IO.File]::ReadAllText($cfg)
+    $live=Read-VMMiStore $inventory $game
+    if(!$live -or $live.payload -cne $expectedPayload){throw 'VMMi profiles changed. Refresh the Desktop before applying.'}
+    if($live.missing.Count -or $live.unmapped.Count){throw 'Unresolved mods or campaigns in VMMi. Shared write blocked to protect profiles.'}
+    $oldParts=@{}
+    foreach($part in $live.payload.Split('@')){if($part -match '^([^!]+)!(.*)$'){$oldParts[(Convert-VMMiToken $Matches[1])]=@{packed=$Matches[1];mods=$Matches[2]}}}
+    $entries=@{};$profiles=@{'__default__'=$store.default}
+    foreach($key in $store.profiles.Keys){$profiles[$key]=$store.profiles[$key]}
+    foreach($key in $profiles.Keys){
+        $alias=Get-VMMiAlias $inventory $key
+        $tokens=@(Get-VMMiPlanTokens $profiles[$key] $inventory)
+        $previous=if($key -eq '__default__'){$live.store.default}else{$live.store.profiles[$key]}
+        # Preserve exact mixed normal/VIP ordering for untouched profiles.
+        $part=$null
+        if($oldParts.ContainsKey($alias)){$part=$oldParts[$alias]}
+        elseif($alias -ne '__default__' -and $oldParts.ContainsKey('fms/'+$alias)){$part=$oldParts['fms/'+$alias]}
+        if($part -and $previous){
+            $before=@(Get-VMMiPlanTokens $previous $inventory)
+            if(($before -join ',') -ceq ($tokens -join ',')){
+                $originalAlias=Convert-VMMiToken $part.packed
+                $entries[$originalAlias]=$part.packed+'!'+$part.mods
+                continue
+            }
+        }
+        $entries[$alias]=(Pack-VMMiId $alias)+'!'+($tokens -join ',')
+    }
+    $keys=[string[]]@($entries.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
+    $payload=(@('V1')+@(foreach($key in $keys){$entries[$key]})+@('END')) -join '@'
+    $rx=[regex]'(?m)^[ \t]*seta?[ \t]+g_region[ \t]+"(MCM1\|[^"\r\n]*)"[ \t]*\r?$'
+    $matches=$rx.Matches($raw)
+    if($matches.Count -ne 1){throw 'Ambiguous archived VMMi configuration.'}
+    $old=$matches[0].Groups[1].Value
+    $keyRx=[regex]'(?<prefix>\||;)vmm_profiles_v1=[^;]+'
+    if($keyRx.Matches($old).Count -ne 1){throw 'Ambiguous VMMi metadata.'}
+    $new=$keyRx.Replace($old,[Text.RegularExpressions.MatchEvaluator]{param($m)$m.Groups['prefix'].Value+'vmm_profiles_v1='+$payload},1)
+    if([Text.Encoding]::UTF8.GetByteCount($new) -gt 960){throw 'Shared profile storage exceeds 960 bytes. No data changed.'}
+    $next=$raw.Substring(0,$matches[0].Groups[1].Index)+$new+$raw.Substring($matches[0].Groups[1].Index+$old.Length)
+    if($next -ceq $raw){return $live}
+    if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Thief is running.'}
+    if([IO.File]::ReadAllText($cfg) -cne $raw){throw 'Configuration changed during write. Refresh first.'}
+    $backup=$cfg+'.vmmi-desktop-'+(Get-Date -Format yyyyMMdd-HHmmssfff)+'.bak'
+    Copy-Item -LiteralPath $cfg -Destination $backup
+    try{
+        Write-AtomicText $cfg $next
+        $verified=Read-VMMiStore $inventory $game
+        if($verified.payload -cne $payload -or [IO.File]::ReadAllText($cfg) -cne $next){throw 'Shared profile readback failed.'}
+        return $verified
+    }catch{Copy-Item -LiteralPath $backup -Destination $cfg -Force;throw}
 }
