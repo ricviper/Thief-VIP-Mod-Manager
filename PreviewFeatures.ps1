@@ -6,7 +6,7 @@ function New-GlobalModStore($store,$inventory,[string[]]$ids,[string]$state){
     foreach($key in $store.profiles.Keys){$next.profiles[$key]=Copy-Profile $store.profiles[$key]}
     foreach($id in $ids){
         $m=$inventory.mods|Where-Object id -eq $id|Select-Object -First 1
-        if(!$m -or (Test-Protected $m) -or (Test-ConfigurableOfficial $m)){throw "Mod not editable: $id"}
+        if(($m -and ((Test-Protected $m) -or (Test-ConfigurableOfficial $m))) -or (!$m -and ($state -ne 'off' -or $id -in 'thiefee.kpf','ttm_hd.kpf','t1rsfx.kpf','t1fixed.kpf'))){throw "Mod not editable: $id"}
         foreach($p in @($next.default)+@($next.profiles.Values)){Set-ModState $p $id $state;Complete-NormalOrder $p $inventory}
     }
     return $next

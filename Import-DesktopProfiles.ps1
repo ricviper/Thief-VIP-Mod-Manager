@@ -6,6 +6,7 @@ param(
     [string]$BackupRoot=(Join-Path $PSScriptRoot 'migration-backups')
 )
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'VMMiProfileCodec.ps1')
 $runtime=Join-Path $Game 'local\menu\lua\modscript.lua'
 $cfg=Join-Path (Split-Path $ConfigPath -Parent) 'kexengine.cfg'
 if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Close Thief before migration.'}
@@ -66,7 +67,7 @@ $parts=@('V1')+@(foreach($key in @($profiles.Keys|Sort-Object -CaseSensitive)){(
 # Lua table.sort orders ASCII bytes, not locale collation.
 $keys=[string[]]@($profiles.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
 $parts=@('V1')+@(foreach($key in $keys){(Pack $key)+'!'+$profiles[$key]})+@('END')
-$payload=$parts -join '@'
+$payload=Compress-VMMiPayload ($parts -join '@')
 $original=[IO.File]::ReadAllText($cfg)
 $rx=[regex]'(?m)^[ \t]*seta?[ \t]+g_region[ \t]+"([^"\r\n]*)"[ \t]*\r?$'
 $matches=$rx.Matches($original)
@@ -78,7 +79,7 @@ if($raw -match '(?:\||;)vmm_profiles_v1='){
 }
 if($raw -eq ''){$raw='MCM1|'}elseif(!$raw.EndsWith('|')){$raw+=';'}
 $nextRaw=$raw+'vmm_profiles_v1='+$payload
-if($nextRaw.Length -gt 960){throw "Migration would exceed shared MCM capacity ($($nextRaw.Length)/960); no files changed."}
+if([Text.Encoding]::UTF8.GetByteCount($nextRaw) -gt 960){throw "Migration would exceed shared MCM capacity ($($nextRaw.Length)/960); no files changed."}
 $next=$rx.Replace($original,[Text.RegularExpressions.MatchEvaluator]{param($m)'seta g_region "'+$nextRaw+'"'+$(if($m.Value.EndsWith([string][char]13)){[string][char]13}else{''})},1)
 $result=[ordered]@{Status='Ready';Changed=$false;Profiles=$profiles.Count;PayloadBytes=$payload.Length;TotalBytes=$nextRaw.Length;Payload=$payload}
 if(!$Apply){return [pscustomobject]$result}

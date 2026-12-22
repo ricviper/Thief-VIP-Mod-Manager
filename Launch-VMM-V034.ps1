@@ -21,6 +21,11 @@ function Log([string]$s){Add-Content -LiteralPath $log -Value ((Get-Date -Format
 if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){Log 'Game already running; preparation skipped';exit 0}
 Log ("Workshop preparation started; game arguments="+($gameArgs -join " "))
 try{
+    try{
+        . (Join-Path $PSScriptRoot 'VMMiMcmCompatibility.ps1')
+        $repair=Repair-VMMiMcmIntegration $game $PSScriptRoot
+        Log ("MCM integration: "+$repair.status+" repaired="+$repair.repaired)
+    }catch{Log ("MCM repair deferred: "+$_)}
     $r=& (Join-Path $PSScriptRoot 'Prepare-VMMiWorkshop.ps1') -Game $game
     Log ("Created="+$r.Created+" Updated="+$r.Updated+" Migrated="+$r.Migrated+" Mapped="+$r.Mapped+" Warnings="+($r.Warnings -join '; ')+" Orphans="+($r.Orphans -join ',')+" Removed="+$r.Removed+" ProfileRefs="+$r.ProfileRefs+" IniRefs="+$r.IniRefs)
 }catch{

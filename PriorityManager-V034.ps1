@@ -93,7 +93,7 @@ if(Test-Path -LiteralPath $script:storePath){
     }
 }
 $form=New-Object Windows.Forms.Form
-$form.Text=if($ContextTest){'VIP Mod Manager | v0.4.0 RC1'}else{'VIP Mod Manager | v0.3.2 experimental'}
+$form.Text=if($ContextTest){'VIP Mod Manager | v0.4.0 RC2'}else{'VIP Mod Manager | v0.3.2 experimental'}
 $form.ClientSize=New-Object Drawing.Size(1120,744)
 $form.MinimumSize=New-Object Drawing.Size(1136,783)
 $form.StartPosition='CenterScreen'
@@ -121,7 +121,7 @@ function Btn([string]$txt,$x,$y,$w,$h,$action,[bool]$primary=$false){
 $logo=Label 'THIEF VIP' 20 8 420 42 $gold 27;$logo.Font=$logoFont
 $logoSub=Label 'MOD MANAGER' 22 47 450 25 $cream 16;$logoSub.Font=$logoSubFont
 $slogan=Label 'One manager. Two interfaces. Your Thief.' 22 73 500 19 $muted 9;$slogan.Font=[VmmUI.ClassicFonts]::Get('Josefin Sans',10,$uiFallback)
-[void](Label 'v0.4.0 | RC1' 875 30 137 25 $muted 9)
+[void](Label 'v0.4.0 | RC2' 875 30 137 25 $muted 9)
 $editionBox=New-Object VmmUI.DarkCombo
 $editionBox.DropDownStyle='DropDownList';$editionBox.BackColor=$listSurface;$editionBox.ForeColor=$cream
 [void]$editionBox.Items.Add('Steam');[void]$editionBox.Items.Add('GOG');$editionBox.SelectedItem=$script:edition
@@ -219,6 +219,10 @@ function Show-Toast([string]$message){
 }
 function Set-Status([string]$text,[string]$level='info'){
     if($level -ne 'success'){Hide-Toast}
+    if($script:vmmiRead -and $script:vmmiRead.metadataBytes -ge 768 -and $level -ne 'error'){
+        $text+=' | VMM/MCM: '+$script:vmmiRead.metadataBytes+'/960 B'
+        $level='warning'
+    }
     $status.Text=$text
     $status.ForeColor=switch($level){'success'{$gold} 'warning'{$gold} 'error'{[Drawing.Color]::FromArgb(219,133,133)} default{$muted}}
     $tip.SetToolTip($status,$text)
@@ -257,7 +261,10 @@ function Update-ContextButtons {
     $normal.Enabled=$editable -and [bool]$m
     $off.Enabled=$editable -or $missingActive
     if($ids.Count -gt 1){$editable=@($ids|Where-Object {Test-EditableSelection $_}).Count -eq $ids.Count;$vip.Text=if(@($ids|Where-Object {$script:p.states[$_] -ne 'vip'}).Count){'VIP'}else{T 'Remover VIP'};$vip.Enabled=$editable;$normal.Enabled=$editable;$off.Enabled=$editable}
-    $saveAll.Enabled=[bool]($ids.Count -and @($ids|Where-Object {Test-EditableSelection $_}).Count -eq $ids.Count)
+    $saveAll.Enabled=[bool]($ids.Count -and @($ids|Where-Object {
+        $candidateId=$_
+        (Test-EditableSelection $candidateId) -or ($script:p.states[$candidateId] -in 'normal','vip' -and $candidateId -notin 'thiefee.kpf','ttm_hd.kpf','t1rsfx.kpf','t1fixed.kpf' -and !(@($script:inventory.mods|Where-Object id -eq $candidateId).Count))
+    }).Count -eq $ids.Count)
     $vip.AccessibleName=$vip.Text
     $tip.SetToolTip($vip,$vip.Text)
     $vip.Text='VIP'
@@ -282,7 +289,7 @@ function Update-Capacity {
             $active=@();$vips=@()
             foreach($key in $profile.states.Keys){
                 if($profile.states[$key] -notin 'normal','vip'){continue}
-                if(!$lookup.ContainsKey($key)){throw "Mod ativo ausente: $key"}
+                if(!$lookup.ContainsKey($key)){continue}
                 if((Test-Protected $lookup[$key]) -or (Test-ConfigurableOfficial $lookup[$key])){continue}
                 if($key -notin $all){throw "Nome nao suportado: $key"}
                 $used[$key]=$true;$active+=$key
@@ -876,7 +883,7 @@ $combo.Add_SelectedIndexChanged({
     }
     Load-Current
 })
-if($ContextTest){$install.Text=(T 'Apply save button'); $form.Text='VIP Mod Manager | v0.4.0 RC1'}
+if($ContextTest){$install.Text=(T 'Apply save button'); $form.Text='VIP Mod Manager | v0.4.0 RC2'}
 function Show-VipHelp {
     $h=New-Object Windows.Forms.Form
     $h.Text=T 'O que e VIP?';$h.ClientSize=[Drawing.Size]::new(700,345);$h.FormBorderStyle='FixedDialog';$h.MaximizeBox=$false;$h.MinimizeBox=$false;$h.StartPosition='CenterParent';$h.BackColor=$dark;$h.ForeColor=$cream;$h.Font=$form.Font
@@ -949,6 +956,31 @@ function Configure-IntegratedWorkshop {
         [void][Windows.Forms.MessageBox]::Show($message,'VMM','OK','Information')
     }catch{Notify-Error $_}
 }
+function Optimize-LoadPaths {
+    try{
+        if(!$script:game -or !$script:inventory -or !$script:store.default){throw (T 'Cleanup unavailable')}
+        if($script:dirty){throw (T 'Save before global')}
+        if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw (T 'Close game before apply')}
+        if(!(Confirm-Action (T 'Cleanup confirm'))){return}
+        $fresh=Get-Inventory $script:game $script:edition $script:inventory.config
+        if(Test-VMMiOwner $script:game){
+            $live=Read-VMMiStore $fresh $script:game
+            if(!$live){throw (T 'Cleanup unavailable')}
+            if(!$script:vmmiRead -or $live.payload -cne $script:vmmiRead.payload){throw 'Profiles changed. Refresh the Desktop first.'}
+            $keep=Get-VMMiGlobalKeep $live.payload
+        }else{
+            $keep=Get-DesktopGlobalKeep $script:store $fresh
+            foreach($id in @(Get-ContextPreviousOwned $fresh)){$keep[$id]=$true}
+        }
+        $result=Invoke-GlobalPathCleanup $fresh $keep
+        Write-UiLog ("Global path optimization: "+($result|ConvertTo-Json -Compress))
+        $script:inventory=Get-Inventory $script:game $script:edition $fresh.config
+        Load-Current
+        $message=(T 'Cleanup result') -f $result.removed
+        Set-Status $message 'success'
+        [void][Windows.Forms.MessageBox]::Show($message,'VMM','OK','Information')
+    }catch{Notify-Error $_}
+}
 $gear=Btn '' 1063 22 35 35 {$settingsMenu.Show($gear,0,$gear.Height)};$gear.IconKind='gear';$gear.AccessibleName=T 'Configuracoes';$tip.SetToolTip($gear,(T 'Configuracoes'))
 $settingsMenu=New-Object Windows.Forms.ContextMenuStrip
 $settingsMenu.Font=$form.Font;$settingsMenu.BackColor=$panel;$settingsMenu.ForeColor=$cream
@@ -962,6 +994,7 @@ $commands=@(
     @{key='Diagnostico';action={Show-Diagnostics}},
     @{key='VMMi manage';action={Manage-Integrated}},
     @{key='Workshop AutoSync';action={Configure-IntegratedWorkshop}},
+    @{key='Optimize load paths';action={Optimize-LoadPaths}},
     @{key='Restaurar';action={Restore-CurrentEngine}},
     @{key='O que e VIP?';action={Show-VipHelp}},
     @{key='GitHub Repository';action={Start-Process 'https://github.com/ricviper/Thief-VIP-Mod-Manager'}},
@@ -979,6 +1012,7 @@ $settingsMenu.Add_Opening({
             $item.Text=if($owned){T 'VMMi remove'}else{T 'VMMi install'}
         }
         if($item.Tag -eq 'Workshop AutoSync'){$item.Enabled=$owned}
+        if($item.Tag -eq 'Optimize load paths'){$item.Enabled=[bool]($script:game -and $script:inventory -and $script:store.default)}
     }
 })
 $vipInfo=Btn '?' 677 580 35 35 {Show-VipHelp}

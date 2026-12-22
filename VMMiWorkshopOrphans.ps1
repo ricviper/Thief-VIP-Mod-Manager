@@ -1,29 +1,28 @@
+. (Join-Path $PSScriptRoot 'VMMiProfileCodec.ps1')
 # Integrated Workshop cleanup. Only remove exact, positively identified VMM-owned aliases.
 function Get-VMMiOrphanProfileEdit([string]$Raw,$Ids){
+    # A subscription is inventory, not the player's saved intent.
+    # Keep the canonical alias (or raw Workshop ID), priority and order.
     $rx=[regex]'(?m)^[ \t]*seta?[ \t]+g_region[ \t]+"(MCM1\|[^"\r\n]*)"[ \t]*\r?$'
     $matches=$rx.Matches($Raw)
     if($matches.Count -ne 1){throw 'Shared profile configuration unavailable; cleanup deferred.'}
-    $group=$matches[0].Groups[1]
-    $key=[regex]'(?:\||;)vmm_profiles_v1=(?<payload>[^;]+)'
-    $ks=$key.Matches($group.Value)
+    $ks=[regex]::Matches($matches[0].Groups[1].Value,'(?:\||;)vmm_profiles_v1=(?<payload>[^;]+)')
     if($ks.Count -ne 1){throw 'Shared profiles unavailable; cleanup deferred.'}
-    $g=$ks[0].Groups['payload'];$payload=$g.Value
-    if($payload -cnotmatch '^V1(?:@[^@!]+![^@]*)+@END$'){throw 'Unsupported profile format; cleanup deferred.'}
-    $parts=$payload.Split('@');$n=0
-    for($i=1;$i -lt $parts.Count-1;$i++){
-        $pair=$parts[$i].Split('!')
-        if($pair.Count -ne 2 -or $pair[0] -cnotmatch '^[mwx][A-Za-z0-9_.%-]+$'){throw 'Invalid campaign profile.'}
-        $keep=@()
-        if($pair[1]){foreach($token in $pair[1].Split(',')){
-            if($token -cnotmatch '^[nv][mwx][A-Za-z0-9_.%-]+$' -or $token -match '%(?![0-9A-Fa-f]{2})'){throw 'Invalid profile token.'}
-            $v=[Uri]::UnescapeDataString($token.Substring(2))
-            $id=switch -CaseSensitive ($token.Substring(1,1)){'w'{'workshop:'+$v};'m'{'kpf:/mods/'+$v};'x'{$v}}
-            if($Ids.ContainsKey($id)){$n++}else{$keep+= $token}
-        }}
-        $parts[$i]=$pair[0]+'!'+($keep -join ',')
+    $payload=$ks[0].Groups['payload'].Value
+    if($payload.Length -gt 960){throw 'Shared profile payload exceeds capacity; cleanup deferred.'}
+    $expanded=Expand-VMMiPayload $payload
+    $retained=0
+    foreach($part in $expanded.Split('@')){
+        if($part -notmatch '^[^!]+!(.*)$'){continue}
+        $mods=$Matches[1]
+        if(!$mods){continue}
+        foreach($token in $mods.Split(',')){
+            $value=[Uri]::UnescapeDataString($token.Substring(2))
+            $id=switch -CaseSensitive ($token.Substring(1,1)){'w'{'workshop:'+$value};'m'{'kpf:/mods/'+$value};'x'{$value}}
+            if($Ids.ContainsKey($id)){$retained++}
+        }
     }
-    $next=$parts -join '@';$offset=$group.Index+$g.Index
-    return @{text=$Raw.Substring(0,$offset)+$next+$Raw.Substring($offset+$payload.Length);removed=$n}
+    return @{text=$Raw;removed=0;retained=$retained}
 }
 function Get-VMMiOrphanIniEdit([string]$Raw,$Ids){
     $rx=[regex]'(?m)^(?<prefix>[ \t]*(?:mod_path|uber_mod_path)[ \t]+)(?<chain>[^\r\n]*)(?<end>\r?)$'
@@ -40,7 +39,7 @@ function Get-VMMiOrphanIniEdit([string]$Raw,$Ids){
     return @{text=$Raw;removed=$n}
 }
 function Remove-VMMiWorkshopOrphans($inventory,[string]$game,$orphans){
-    $r=@{removed=0;profileRefs=0;iniRefs=0;warnings=@();ids=@()}
+    $r=@{removed=0;profileRefs=0;retainedRefs=0;iniRefs=0;warnings=@();ids=@()}
     if(!$orphans.Count){return $r}
     $dir=Join-Path $game 'mods';$manifest=Join-Path $dir 'vmm-workshop-links.json';$ini=$inventory.config;$cfg=Join-Path (Split-Path $ini -Parent) 'kexengine.cfg'
     $backup=$null;$staged=@();$written=@();$temps=@();$committed=$false
@@ -71,6 +70,14 @@ function Remove-VMMiWorkshopOrphans($inventory,[string]$game,$orphans){
         $backup=Join-Path $env:LOCALAPPDATA ('ThiefVIPPriorityManager\orphan-backups\'+(Get-Date -Format yyyyMMdd-HHmmssfff)+'-'+[guid]::NewGuid().ToString('N'))
         [void][IO.Directory]::CreateDirectory($backup)
         $changes=@(@{path=$cfg;old=$oldCfg;next=$ce.text},@{path=$ini;old=$oldIni;next=$ie.text},@{path=$manifest;old=$oldManifest;next=$nextManifest})
+        $userCfg=Join-Path (Split-Path $ini -Parent) 'cam_user.cfg'
+        $userRemoved=0
+        if(Test-Path -LiteralPath $userCfg -PathType Leaf){
+            $oldUser=[IO.File]::ReadAllText($userCfg)
+            $ue=Get-VMMiOrphanIniEdit $oldUser $ids
+            $changes+=@{path=$userCfg;old=$oldUser;next=$ue.text}
+            $userRemoved=$ue.removed
+        }
         foreach($c in $changes){$c.backup=Join-Path $backup ([IO.Path]::GetFileName($c.path));Copy-Item -LiteralPath $c.path -Destination $c.backup}
         if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Thief started; cleanup deferred.'}
         foreach($id in $eligible.Keys){
@@ -95,7 +102,7 @@ function Remove-VMMiWorkshopOrphans($inventory,[string]$game,$orphans){
             if([IO.File]::ReadAllText($c.path) -cne $c.next){throw 'Configuration readback failed.'}
         }
         $committed=$true
-        $r.removed=$eligible.Count;$r.profileRefs=$ce.removed;$r.iniRefs=$ie.removed;$r.ids=@($eligible.Keys)
+        $r.removed=$eligible.Count;$r.profileRefs=$ce.removed;$r.retainedRefs=$ce.retained;$r.iniRefs=$ie.removed+$userRemoved;$r.ids=@($eligible.Keys)
         foreach($o in $staged){
             try{if([VmmUI.LinkedFiles]::IdentityAny($o.stage) -eq $o.identity){[IO.File]::Delete($o.stage)}else{throw 'Identity changed'}}catch{$r.warnings+="Quarantined link retained: $($o.stage)"}
         }

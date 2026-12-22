@@ -82,3 +82,13 @@ $lifecycleTranslations = @'
 }
 '@ | ConvertFrom-Json
 foreach($property in $lifecycleTranslations.PSObject.Properties){$script:translations|Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value -Force}
+
+$cleanupTranslations=@'
+{
+"Optimize load paths":{"pt":"Otimizar carregamento","en":"Optimize load paths","ru":"\u041e\u043f\u0442\u0438\u043c\u0438\u0437\u0438\u0440\u043e\u0432\u0430\u0442\u044c \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0443","zh":"\u4f18\u5316\u52a0\u8f7d\u8def\u5f84"},
+"Cleanup confirm":{"pt":"Remover dos caminhos de carregamento as refer\u00eancias a mods inativos em todos os perfis? Nenhum KPF, perfil ou save ser\u00e1 exclu\u00eddo.","en":"Remove load-path references to mods inactive in all profiles? No KPF, profile or save will be deleted.","ru":"\u0423\u0434\u0430\u043b\u0438\u0442\u044c \u043f\u0443\u0442\u0438 \u043d\u0435\u0430\u043a\u0442\u0438\u0432\u043d\u044b\u0445 \u043c\u043e\u0434\u043e\u0432? KPF, \u043f\u0440\u043e\u0444\u0438\u043b\u0438 \u0438 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u0438\u044f \u0431\u0443\u0434\u0443\u0442 \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.","zh":"\u79fb\u9664\u6240\u6709\u914d\u7f6e\u4e2d\u5747\u672a\u542f\u7528\u7684\u6a21\u7ec4\u8def\u5f84\uff1f\u4e0d\u4f1a\u5220\u9664 KPF\u3001\u914d\u7f6e\u6216\u5b58\u6863\u3002"},
+"Cleanup unavailable":{"pt":"Perfis indispon\u00edveis ou incompletos. Atualize o invent\u00e1rio antes de otimizar.","en":"Profiles unavailable or incomplete. Refresh the inventory before optimizing.","ru":"\u041f\u0440\u043e\u0444\u0438\u043b\u0438 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u044b. \u041e\u0431\u043d\u043e\u0432\u0438\u0442\u0435 \u0441\u043f\u0438\u0441\u043e\u043a.","zh":"\u914d\u7f6e\u4e0d\u53ef\u7528\u6216\u4e0d\u5b8c\u6574\u3002\u8bf7\u5148\u5237\u65b0\u5217\u8868\u3002"},
+"Cleanup result":{"pt":"Carregamento otimizado. {0} refer\u00eancia(s) removida(s). KPFs preservados.","en":"Load paths optimized. {0} reference(s) removed. KPFs preserved.","ru":"\u0417\u0430\u0433\u0440\u0443\u0437\u043a\u0430 \u043e\u043f\u0442\u0438\u043c\u0438\u0437\u0438\u0440\u043e\u0432\u0430\u043d\u0430. \u0423\u0434\u0430\u043b\u0435\u043d\u043e \u0441\u0441\u044b\u043b\u043e\u043a: {0}. KPF \u0441\u043e\u0445\u0440\u0430\u043d\u0435\u043d\u044b.","zh":"\u52a0\u8f7d\u8def\u5f84\u5df2\u4f18\u5316\u3002\u79fb\u9664 {0} \u4e2a\u5f15\u7528\uff0c\u4fdd\u7559 KPF\u3002"}
+}
+'@ | ConvertFrom-Json
+foreach($property in $cleanupTranslations.PSObject.Properties){$script:translations|Add-Member -NotePropertyName $property.Name -NotePropertyValue $property.Value -Force}

@@ -25,7 +25,11 @@ foreach($id in @($sync.map.Keys|Sort-Object)){
     $local=Join-Path (Join-Path $Game 'mods') $name
     if($source.Count -ne 1 -or !(Test-Path -LiteralPath $local -PathType Leaf)){continue}
     $identity=[VmmUI.LinkedFiles]::IdentityAny($source[0].path)
-    if(!$identity -or $identity -ne [VmmUI.LinkedFiles]::IdentityAny($local)){continue}
+    if(!$identity){continue}
+    if($identity -ne [VmmUI.LinkedFiles]::IdentityAny($local)){
+        # Only the canonical alias name may use the exact-copy fallback.
+        if($name -ine ('vmm_ws_'+$id.Substring(9)+'.kpf') -or !(Test-VMMWorkshopMountMatch $source[0].path $local)){continue}
+    }
     $stem=[IO.Path]::GetFileNameWithoutExtension($name).ToLowerInvariant()
     $verified[$id]=$stem
     $title=[string]$source[0].title

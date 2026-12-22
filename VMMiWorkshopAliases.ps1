@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot 'VMMiProfileCodec.ps1')
 # Convert only mod tokens backed by verified Workshop hardlinks.
 function Convert-VMMiWorkshopProfileAliases([string]$Raw,$Aliases){
     $rx=[regex]'(?m)^[ \t]*seta?[ \t]+g_region[ \t]+"(MCM1\|[^"\r\n]*)"[ \t]*\r?$'
@@ -9,8 +10,8 @@ function Convert-VMMiWorkshopProfileAliases([string]$Raw,$Aliases){
     if(!$keys.Count){return @{text=$Raw;converted=0}}
     if($keys.Count -ne 1){throw 'Ambiguous VMM profile key.'}
     $g=$keys[0].Groups['payload'];$payload=$g.Value
-    if($payload -cnotmatch '^V1(?:@[^@!]+![^@]*)+@END$'){throw 'Unsupported VMM profile format.'}
-    $parts=$payload.Split('@');$count=0
+    if($payload.Length -gt 960){throw 'Shared profile payload exceeds capacity.'}
+    $parts=(Expand-VMMiPayload $payload).Split('@');$count=0
     for($i=1;$i -lt $parts.Count-1;$i++){
         $pair=$parts[$i].Split('!')
         if($pair.Count -ne 2 -or $pair[0] -cnotmatch '^[mwx][A-Za-z0-9_.%-]+$'){throw 'Invalid campaign profile.'}
@@ -33,8 +34,8 @@ function Convert-VMMiWorkshopProfileAliases([string]$Raw,$Aliases){
         }}
         $parts[$i]=$pair[0]+'!'+($tokens -join ',')
     }
-    $nextPayload=$parts -join '@'
-    if(($group.Value.Length-$payload.Length+$nextPayload.Length) -gt 960){throw 'Workshop alias conversion exceeds profile capacity.'}
+    $nextPayload=Compress-VMMiPayload ($parts -join '@')
+    if(([Text.Encoding]::UTF8.GetByteCount($group.Value)-$payload.Length+$nextPayload.Length) -gt 960){throw 'Workshop alias conversion exceeds profile capacity.'}
     $offset=$group.Index+$g.Index
     return @{text=$Raw.Substring(0,$offset)+$nextPayload+$Raw.Substring($offset+$payload.Length);converted=$count}
 }

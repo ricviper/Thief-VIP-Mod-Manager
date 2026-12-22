@@ -17,7 +17,7 @@ $written=@();$replaced=@();$recordWritten=$false
 foreach($f in $manifest.files){
     if($f.path -notmatch '^(?:lua\\)?[A-Za-z0-9_.-]+\.(lua|rml)$'){throw 'Invalid package path.'}
     if((Get-FileHash -LiteralPath (Join-Path $src $f.path)).Hash -ne $f.sha256){throw 'Package integrity check failed.'}
-    if((Test-Path -LiteralPath (Join-Path $menu $f.path)) -and !($plan -and $plan.ContainsKey($f.path))){throw "Existing override protected: $($f.path)"}
+    if($f.path -ne 'main_extras.rml' -and (Test-Path -LiteralPath (Join-Path $menu $f.path)) -and !($plan -and $plan.ContainsKey($f.path))){throw "Existing override protected: $($f.path)"}
 }
 $inventory=Get-Inventory $Game Steam
 $cfg=Join-Path (Split-Path $inventory.config -Parent) 'kexengine.cfg'
@@ -41,6 +41,7 @@ try{
     }
     foreach($f in $manifest.files){
         if($plan -and $plan.ContainsKey($f.path)){continue}
+        if($f.path -eq 'main_extras.rml' -and (Test-Path -LiteralPath (Join-Path $menu $f.path))){continue}
         if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Game started during installation.'}
         $dest=Join-Path $menu $f.path
         [void][IO.Directory]::CreateDirectory((Split-Path $dest -Parent))
@@ -64,7 +65,7 @@ try{
         $recordWritten=$true
         try{$bytes=[Text.UTF8Encoding]::new($false).GetBytes($json);$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
         $verified=Read-VMMiMcmRecord $Game $PSScriptRoot
-        if(!$verified -or $verified.Count -ne 3){throw 'MCM ownership verification failed.'}
+        if(!$verified -or $verified.Count -ne $plan.Count){throw 'MCM ownership verification failed.'}
     }
     if($recovery){
         if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Game started during profile recovery.'}
@@ -76,7 +77,7 @@ try{
             . (Join-Path $PSScriptRoot 'ContextEngine.ps1')
             $verified=Read-VMMiStore $inventory $Game
             if(!$verified -or $verified.payload -cne $recovery.payload){throw 'Profile recovery readback failed.'}
-            if($verified.missing.Count -or $verified.unmapped.Count){throw ('Archived profiles reference unavailable mods or campaigns: '+(($verified.missing+$verified.unmapped) -join ', ')+'. Archive retained.')}
+            # Missing mods and campaigns retain saved intent; restoration remains valid.
         }
         [IO.File]::Move($recovery.path,(Join-Path $recoveryBackup 'consumed-profile-recovery.json'))
         $archiveConsumed=$true

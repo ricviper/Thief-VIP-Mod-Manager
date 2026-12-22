@@ -1,4 +1,4 @@
-﻿function Read-UiPreferences([string]$path){
+function Read-UiPreferences([string]$path){
     $p=@{version=1;edition='';campaigns=@{};dateSort=0;sortCol=0;sortDesc=$false}
     if(Test-Path -LiteralPath $path){try{
         $j=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
@@ -29,6 +29,11 @@ function Get-UiLinkedWorkshop($inventory){
         if($m.id -notmatch '^workshop:\d+$'){continue}
         $id=[VmmUI.LinkedFiles]::Identity($m.path)
         if($id -and $local.ContainsKey($id)){$links[$m.id]=$local[$id]}
+        elseif($m.id -match '^workshop:\d+$'){
+            $name='vmm_ws_'+$m.id.Substring(9)+'.kpf'
+            $candidate=$inventory.mods|Where-Object id -eq $name|Select-Object -First 1
+            if($candidate -and (Test-VMMWorkshopMountMatch $m.path $candidate.path)){$links[$m.id]=$candidate.id}
+        }
     }
     return $links
 }

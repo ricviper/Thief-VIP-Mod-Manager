@@ -134,7 +134,7 @@ local function unpack_id(s)
     if not valid(value) or pack_id(value)~=s then return nil end
     return value
 end
-local function encode(profiles)
+local function encode_v1(profiles)
     local ids,parts={},{"V1"}
     for id in pairs(profiles) do ids[#ids+1]=id end
     table.sort(ids)
@@ -147,8 +147,8 @@ local function encode(profiles)
     parts[#parts+1]="END"
     return table.concat(parts,"@")
 end
-local function decode(raw)
-    if type(raw)~="string" or #raw>960 or not raw:match("^V1@") or not raw:match("@END$") then return nil end
+local function decode_v1(raw)
+    if type(raw)~="string" or #raw>65536 or not raw:match("^V1@") or not raw:match("@END$") then return nil end
     local out={}
     for part in raw:gmatch("[^@]+") do
         if part~="V1" and part~="END" then
@@ -167,7 +167,88 @@ local function decode(raw)
             out[id]=p
         end
     end
-    if encode(out)~=raw then return nil end
+    if encode_v1(out)~=raw then return nil end
+    return out
+end
+-- Compact dictionary format, identical to the desktop codec.
+local alphabet="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+local function pack_ref(index)
+    local ref=""
+    repeat
+        local digit=index%62+1
+        ref=alphabet:sub(digit,digit)..ref
+        index=math.floor(index/62)
+    until index==0
+    return ref
+end
+local function unpack_ref(ref)
+    if #ref<1 or #ref>3 or (#ref>1 and ref:sub(1,1)=="0") then return nil end
+    local n=0
+    for i=1,#ref do
+        local digit=alphabet:find(ref:sub(i,i),1,true)
+        if not digit then return nil end
+        n=n*62+digit-1
+    end
+    return n
+end
+local function encode_v2(profiles)
+    local ids,dict,seen,map={},{},{},{}
+    for id,p in pairs(profiles) do
+        ids[#ids+1]=id
+        for _,mod in ipairs(p.order) do
+            local packed=pack_id(mod)
+            if not seen[packed] then dict[#dict+1]=packed;seen[packed]=true end
+        end
+    end
+    if #dict==0 then return nil end
+    table.sort(ids)
+    table.sort(dict)
+    for i,id in ipairs(dict) do map[id]=pack_ref(i-1) end
+    local parts={"V2",table.concat(dict,",")}
+    for _,id in ipairs(ids) do
+        local p=profiles[id]
+        local tokens={}
+        for _,mod in ipairs(p.order) do
+            tokens[#tokens+1]=(p.vip[mod] and "v" or "n")..map[pack_id(mod)]
+        end
+        parts[#parts+1]=pack_id(id).."!"..table.concat(tokens,",")
+    end
+    parts[#parts+1]="END"
+    return table.concat(parts,"@")
+end
+local function encode(profiles)
+    local v1,v2=encode_v1(profiles),encode_v2(profiles)
+    if v2 and #v2<#v1 then return v2 end
+    return v1
+end
+local function decode(raw)
+    if type(raw)~="string" or #raw>960 then return nil end
+    if raw:sub(1,3)=="V1@" then return decode_v1(raw) end
+    if raw:sub(1,3)~="V2@" or raw:sub(-4)~="@END" then return nil end
+    local dictionary,body=raw:match("^V2@([^@]+)@(.+)@END$")
+    if not dictionary then return nil end
+    local dict={}
+    for packed in dictionary:gmatch("[^,]+") do
+        if not unpack_id(packed) or (#dict>0 and dict[#dict]>=packed) then return nil end
+        dict[#dict+1]=packed
+    end
+    if table.concat(dict,",")~=dictionary then return nil end
+    local parts={"V1"}
+    for part in body:gmatch("[^@]+") do
+        local campaign,mods=part:match("^([^!]+)!(.*)$")
+        if not campaign then return nil end
+        local tokens={}
+        for token in mods:gmatch("[^,]+") do
+            local flag=token:sub(1,1)
+            local ref=unpack_ref(token:sub(2))
+            if (flag~="n" and flag~="v") or ref==nil or not dict[ref+1] then return nil end
+            tokens[#tokens+1]=flag..dict[ref+1]
+        end
+        parts[#parts+1]=campaign.."!"..table.concat(tokens,",")
+    end
+    parts[#parts+1]="END"
+    local out=decode_v1(table.concat(parts,"@"))
+    if not out or encode_v2(out)~=raw then return nil end
     return out
 end
 local function storage()
@@ -192,6 +273,41 @@ local function storage()
         log("STORAGE READY archived MCM metadata")
     end)
     if not ok then log("STORAGE ERROR "..tostring(why)) end
+end
+-- Predict the exact shared envelope without changing cvars or native paths.
+local function check_capacity(profiles)
+    local raw=encode(profiles)
+    local limit=math.min(960,tonumber(mcm_store.MAX_LEN) or 960)
+    if #raw>limit then error("Shared profile storage full: "..#raw.."/"..limit.." bytes") end
+    if not decode(raw) then error("Invalid profile encoding") end
+    local current=kex.cvar_get(mcm_store.CVAR_NAME)
+    local prefix=mcm_store.PREFIX
+    if type(current)~="string" or (current~="" and current:sub(1,#prefix)~=prefix) then
+        error("Archived cvar ownership changed")
+    end
+    local serialized
+    if type(mcm_store.serialize)=="function" then
+        local candidate={}
+        for key,value in pairs(mcm_store.overrides or {}) do candidate[key]=value end
+        candidate[store_key]=raw
+        serialized=mcm_store.serialize(candidate)
+    else
+        local fields={}
+        for item in current:sub(#prefix+1):gmatch("[^;]+") do
+            if item:sub(1,#store_key+1)~=store_key.."=" then fields[#fields+1]=item end
+        end
+        fields[#fields+1]=store_key.."="..raw
+        serialized=prefix..table.concat(fields,";")
+    end
+    if #serialized>limit then error("Shared profile storage full: "..#serialized.."/"..limit.." bytes") end
+    return #serialized,limit
+end
+function n.storage_usage()
+    local ok,raw=pcall(function() return kex.cvar_get(mcm_store.CVAR_NAME) end)
+    if ok and type(raw)=="string" and raw:sub(1,5)=="MCM1|" then
+        return #raw,math.min(960,tonumber(mcm_store.MAX_LEN) or 960)
+    end
+    return nil
 end
 local function save_profiles()
     storage()
@@ -228,7 +344,7 @@ end
 local function official(id)
     local name=key(id):match("([^/]+)$") or key(id)
     name=name:gsub("%.kpf$","")
-    return name=="thiefee" or name=="t1rsfx" or name=="t1fixed"
+    return name=="thiefee" or name=="t1rsfx" or name=="t1fixed" or name=="ttm_hd"
 end
 local function snapshot(doc,d)
     local rows,seq=registered(doc)
@@ -278,13 +394,99 @@ end
 n.snapshot=snapshot
 n.official=official
 local function same(a,b) return table.concat(a,"\n")==table.concat(b,"\n") end
-local function set_profile(doc,p)
+-- The union includes the default profile and every saved campaign. The
+-- candidate replaces the current campaign only, never the other profiles.
+local function global_keep(target,p,alias)
+    local keep={}
+    for id,profile in pairs(n.profiles) do
+        if id~=target and id~=alias then
+            for _,mod in ipairs(profile.order) do keep[mod]=true end
+        end
+    end
+    for _,mod in ipairs(p.order) do keep[mod]=true end
+    return keep
+end
+local function prune_registered(doc,keep)
+    if not keep then return end
+    local rows,seq=query(doc)
+    for _,id in ipairs(seq) do
+        -- Native remove unregisters the row; it does not uninstall the KPF.
+        -- Only recognized mod paths are eligible; official resources stay.
+        if not keep[id] and not official(id) and
+           (id:match("^kpf:/mods/[a-z0-9_.%-]+$") or id:match("^workshop:%d+$")) then
+            local latest=query(doc)
+            local row=latest[id]
+            if row then
+                if row.enabled then shock2.mods_disable(row.raw);latest=query(doc);row=latest[id] end
+                if row then shock2.mods_remove(row.raw) end
+                latest=query(doc)
+                if latest[id] then error("Global unregister failed: "..id) end
+                log("GLOBAL UNREGISTER "..id)
+            end
+        end
+    end
+end
+-- The saved profile is intent; only the available subset is mounted.
+local function effective_profile(doc,p)
+    local rows,seq,avail=query(doc)
+    local effective={order={},vip={}}
+    local missing={}
+    for _,id in ipairs(p.order) do
+        if rows[id] or avail[id] then
+            effective.order[#effective.order+1]=id
+            if p.vip[id] then effective.vip[id]=true end
+        else
+            missing[#missing+1]=id
+            log("MISSING PROFILE MOD "..id)
+        end
+    end
+    return effective,missing
+end
+function n.missing_mods(doc)
+    local saved=saved_profile(n.active) or defaults(doc)
+    local _,missing=effective_profile(doc,saved)
+    local removed=n.missing_removed and n.missing_removed[n.active] or {}
+    local list={}
+    for _,id in ipairs(missing) do
+        if not removed[id] then list[#list+1]=id end
+    end
+    return list
+end
+function n.remove_missing(doc,id)
+    if not n.active then return false end
+    local found=false
+    for _,candidate in ipairs(n.missing_mods(doc)) do if candidate==id then found=true;break end end
+    if not found then return false end
+    n.missing_removed=n.missing_removed or {}
+    n.missing_removed[n.active]=n.missing_removed[n.active] or {}
+    n.missing_removed[n.active][id]=true
+    return true
+end
+local function retain_missing(doc,target,p)
+    local saved=saved_profile(target) or defaults(doc)
+    local _,missing=effective_profile(doc,saved)
+    local removed=n.missing_removed and n.missing_removed[target] or {}
+    local seen={}
+    for _,id in ipairs(p.order) do seen[id]=true end
+    -- Keep unavailable entries in their previous relative slots until explicitly removed.
+    for _,id in ipairs(missing) do
+        if not seen[id] and not removed[id] then
+            local index=#p.order+1
+            for j,old in ipairs(saved.order) do if old==id then index=math.min(j,index);break end end
+            table.insert(p.order,index,id)
+            if saved.vip[id] then p.vip[id]=true end
+        end
+    end
+    return p
+end
+local function set_profile(doc,p,keep)
     local rows,seq,avail=query(doc)
     local want={}
     for _,id in ipairs(p.order) do
         if not rows[id] and not avail[id] then error("Unavailable profile mod "..id) end
         want[id]=true
     end
+    prune_registered(doc,keep)
     for _,id in ipairs(p.order) do
         rows,seq,avail=query(doc)
         if not rows[id] then
@@ -331,7 +533,11 @@ local function activate(doc,target,source,requested)
     if not valid(target) then return false,"Invalid target" end
     local old,oldchain=n.applied_campaign,n.applied_chain
     local prior,p,changed
+    local oldProfiles={}
+    for id,profile in pairs(n.profiles) do oldProfiles[id]=profile end
+    local oldDraft=n.drafts[target]
     local ok,why=pcall(function()
+        if not n.storage_available then error("Profile storage unavailable; no changes applied") end
         shock2.mods_enable("");query(doc)
         local inventory,sequence,available=query(doc)
         local ac=0
@@ -346,9 +552,21 @@ local function activate(doc,target,source,requested)
         if not requested and not existing and n.profiles.__default__ then log("DESKTOP DEFAULT INHERITED "..target) end
         log("TARGET PROFILE "..target.." saved="..tostring(n.profiles[target]~=nil).." order="..table.concat(p.order,"+"))
         log("SWITCH BEGIN "..source.." from="..tostring(old).." to="..target)
+        local candidate={}
+        for id,profile in pairs(n.profiles) do candidate[id]=profile end
+        if requested or existing or not n.profiles.__default__ then
+            if alias and alias~=target then candidate[alias]=nil end
+            candidate[target]=p
+        end
+        local used,limit=check_capacity(candidate)
+        log("STORAGE PREFLIGHT "..used.."/"..limit)
         changed=true
         kex.execute("set uber_mod_path "..base_chain)
-        local chain,count=set_profile(doc,p)
+        -- Never prune when the archived store could not be read.
+        local keep=n.storage_available and next(n.profiles) and global_keep(target,p,alias) or nil
+        local effective,missing=effective_profile(doc,p)
+        local chain,count=set_profile(doc,effective,keep)
+        log("PROFILE EFFECTIVE "..target.." available="..#effective.order.." missing="..#missing)
         n.applied_chain=chain;n.applied_campaign=target;n.runtime_campaign=target
         if requested or existing or not n.profiles.__default__ then
             if alias and alias~=target then n.profiles[alias]=nil end
@@ -356,10 +574,13 @@ local function activate(doc,target,source,requested)
         end
         n.drafts[target]=copy_vip(p)
         local disk=save_profiles()
+        if not disk then error("Profile storage failed; no successful commit") end
         log("SWITCH VERIFIED "..target.." enabled="..#p.order.." vip="..count.." disk="..tostring(disk).." chain="..chain)
     end)
     if not ok then
         log("SWITCH ERROR "..tostring(why))
+        n.profiles=oldProfiles
+        n.drafts[target]=oldDraft
         if changed and prior then
             local rb,re=pcall(function() set_profile(doc,prior);kex.execute("set uber_mod_path "..oldchain) end)
             log("SWITCH ROLLBACK "..tostring(rb).." "..tostring(re))
@@ -520,12 +741,13 @@ function n.commit(doc,requested)
     local target=n.active
     local oldchain=n.applied_chain
     local ok,why=pcall(function()
-        local p=requested or snapshot(doc,n.drafts[target] or {})
+        local p=requested or retain_missing(doc,target,snapshot(doc,n.drafts[target] or {}))
         log("COMMIT BEGIN "..target.." order="..table.concat(p.order,"+"))
         local ready,err=activate(doc,target,"apply",p)
         if not ready then error(err) end
         n.pending_campaign=nil;n.pending_ready=false
-        log("PROFILE COMMITTED "..target.." enabled="..#p.order)
+        if n.missing_removed then n.missing_removed[target]=nil end
+        log("PROFILE COMMITTED "..target.." saved="..#p.order)
         sound()
     end)
     if not ok then

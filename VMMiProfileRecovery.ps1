@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot 'VMMiProfileCodec.ps1')
 # A pending archive is scoped to the exact game and config paths.
 # Only the VMM key is saved/restored; MCM's current metadata is never replaced.
 function Get-VMMiArchivePath([string]$Game,[string]$Config){
@@ -19,8 +20,8 @@ function Get-VMMiRegion([string]$Raw){
 }
 function Convert-VMMiArchivedPayload([string]$Payload,$Map){
     if(!$Payload){return ''}
-    if($Payload -cnotmatch '^V1(?:@[^@!]+![^@]*)+@END$' -or $Payload.Length -gt 960){throw 'Unsupported profile archive.'}
-    $parts=$Payload.Split('@')
+    if($Payload.Length -gt 960){throw 'Unsupported profile archive.'}
+    $parts=(Expand-VMMiPayload $Payload).Split('@')
     $campaigns=@{}
     for($i=1;$i -lt $parts.Count-1;$i++){
         $pair=$parts[$i].Split('!')
@@ -44,7 +45,7 @@ function Convert-VMMiArchivedPayload([string]$Payload,$Map){
         }
         $parts[$i]=$pair[0]+'!'+($next -join ',')
     }
-    return ($parts -join '@')
+    return (Compress-VMMiPayload ($parts -join '@'))
 }
 function New-VMMiArchive([string]$Game,[string]$Config,[string]$Raw,$Map){
     $region=Get-VMMiRegion $Raw

@@ -25,7 +25,7 @@ $src=Join-Path $PSScriptRoot 'Integrated'
 foreach($f in $manifest.files){
     if($f.path -notmatch '^(?:lua\\)?[A-Za-z0-9_.-]+\.(lua|rml)$'){throw 'Invalid package path.'}
     if((Get-FileHash (Join-Path $src $f.path)).Hash -ne $f.sha256){throw 'Package integrity failure.'}
-    if($f.path -ne 'lua\modscript.lua' -and !($mcm -and $mcm.ContainsKey($f.path)) -and (Test-Path (Join-Path $menu $f.path))){throw "Existing override protected: $($f.path)"}
+    if($f.path -notin 'lua\modscript.lua','main_extras.rml' -and !($mcm -and $mcm.ContainsKey($f.path)) -and (Test-Path (Join-Path $menu $f.path))){throw "Existing override protected: $($f.path)"}
 }
 $backupRoot=Join-Path $root 'migration-backups'
 $helper=Join-Path $PSScriptRoot 'Import-DesktopProfiles.ps1'
@@ -36,7 +36,7 @@ if($pre.Status -ne 'Ready'){throw "Migration not ready: $($pre.Status)"}
 . (Join-Path $PSScriptRoot 'ContextEngine.ps1')
 $known=@{}
 foreach($m in $inventory.mods){$known[$m.id]=$true}
-foreach($part in $pre.Payload.Split('@')){
+foreach($part in (Expand-VMMiPayload $pre.Payload).Split('@')){
     if($part -notmatch '^([^!]+)!(.*)$'){continue}
     $campaign=Convert-VMMiToken $Matches[1];$tokens=$Matches[2]
     if($campaign -ne '__default__'){
@@ -68,6 +68,7 @@ try{
     if($result.Status -ne 'Migrated' -or $result.Payload -cne $pre.Payload){throw 'Migration result did not match preflight.'}
     foreach($f in $manifest.files){
         if($mcm -and $mcm.ContainsKey($f.path)){continue}
+        if($f.path -eq 'main_extras.rml' -and (Test-Path -LiteralPath (Join-Path $menu $f.path))){continue}
         $dest=Join-Path $menu $f.path
         if($f.path -ne 'lua\modscript.lua'){
             if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Game started during migration.'}
@@ -92,7 +93,7 @@ try{
         $recordWritten=$true
         try{$bytes=[Text.UTF8Encoding]::new($false).GetBytes($json);$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
         $verified=Read-VMMiMcmRecord $Game $PSScriptRoot
-        if(!$verified -or $verified.Count -ne 3){throw 'MCM ownership verification failed.'}
+        if(!$verified -or $verified.Count -ne $mcm.Count){throw 'MCM ownership verification failed.'}
     }
     $read=Read-VMMiStore $inventory $Game
     if($read.payload -cne $pre.Payload -or $read.missing.Count -or $read.unmapped.Count){throw 'Migrated profiles failed Desktop readback.'}

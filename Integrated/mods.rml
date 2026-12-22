@@ -20,12 +20,22 @@ vmm_native_campaign {
 }
 mods_item {height:46dp;line-height:46dp;margin-bottom:8dp;font-size:20pt;}
 mods_item.vmm_registered:not(.vmm_enabled) {color:var(--disabled-color);}
-mods_item.vmm_ws_hidden {display:none;}
+mods_item.vmm_ws_hidden, mods_item.vmm_group_hidden {display:none;}
 mods_item.vmm_vip {color:#d8b65e;border-color:#b99a53;}
 vmm_mod_name {display:inline;}
 vmm_vip_badge {display:inline-block;color:#d8b65e;font-weight:bold;}
 vmm_check {display:inline-block;width:35dp;}
 mods_actbutton.vmm_vip {color:#d8b65e;}
+mods_orderframe {gap:12dp;}
+mods_button {tab-index:auto;nav:auto;}
+kex_cicon.vmm_order_hint {display:block; margin-left:4dp; margin-right:4dp;}
+@media not (theme: using-gamepad) {
+    kex_cicon.vmm_order_hint {display:none;}
+    mods_orderframe {gap:32dp;}
+}
+mods_button:focus {border-color:var(--button-focus-color);}
+mods_button.sort_down:focus {decorator:image(arrow_up_hover scale-none);}
+mods_button.sort_up:focus {decorator:image(arrow_down_hover scale-none);}
 vmm_native_note {
  position:absolute;left:710dp;top:749dp;width:724dp;height:40dp;
  display:block;text-align:center;font-size:15pt;color:var(--color);
@@ -35,7 +45,7 @@ vmm_native_note {
         <kex_movie src="/menu/movies/menu_bg_4A.webm" looping="1" />
         <menu_container>
             <mods_window>
-                <mods_window_title>$mods:title</mods_window_title>
+                <mods_window_title>Mods (VMM)</mods_window_title>
                 <vmm_native_display>
                     <img id="vmm_native_cover" class="vmm_native_cover" data-model="campaigns" data-attr-src="selected_campaign.image_url"/>
 
@@ -45,7 +55,23 @@ vmm_native_note {
                 <vmm_native_note id="vmm_native_note">VMM Turbo</vmm_native_note>
                 <mods_left data-model="shock2_mods">
                     <mods_item_header>$mods:installedMods</mods_item_header>
-                    <mods_item class="vmm_registered" data-class-vmm_enabled="it.enabled" data-for="installed_mods"
+                    <mods_item class="vmm_registered vmm_group_hidden" vmmgroup="vip" data-class-vmm_enabled="it.enabled" data-for="installed_mods"
+                                data-attr-modname="it.name"
+                                data-class-selected="it.name == selected_name"
+                                onfocus="vmm_native_lab.focus(document,event)">
+                        <vmm_check data-if="!it.enabled" onclick="vmm_native_lab.check(document,element.parent_node)">&#x2610;</vmm_check>
+                        <vmm_check data-if="it.enabled" onclick="vmm_native_lab.check(document,element.parent_node)">&#x2611;</vmm_check>
+                        <vmm_vip_badge></vmm_vip_badge><vmm_mod_name data-attr-modname="it.name">{{ it.displayName }}</vmm_mod_name>
+                    </mods_item>
+                    <mods_item class="vmm_registered vmm_group_hidden" vmmgroup="enabled" data-class-vmm_enabled="it.enabled" data-for="installed_mods"
+                                data-attr-modname="it.name"
+                                data-class-selected="it.name == selected_name"
+                                onfocus="vmm_native_lab.focus(document,event)">
+                        <vmm_check data-if="!it.enabled" onclick="vmm_native_lab.check(document,element.parent_node)">&#x2610;</vmm_check>
+                        <vmm_check data-if="it.enabled" onclick="vmm_native_lab.check(document,element.parent_node)">&#x2611;</vmm_check>
+                        <vmm_vip_badge></vmm_vip_badge><vmm_mod_name data-attr-modname="it.name">{{ it.displayName }}</vmm_mod_name>
+                    </mods_item>
+                    <mods_item class="vmm_registered vmm_group_hidden" vmmgroup="gray" data-class-vmm_enabled="it.enabled" data-for="installed_mods"
                                 data-attr-modname="it.name"
                                 data-class-selected="it.name == selected_name"
                                 onfocus="vmm_native_lab.focus(document,event)">
@@ -54,7 +80,7 @@ vmm_native_note {
                         <vmm_vip_badge></vmm_vip_badge><vmm_mod_name data-attr-modname="it.name">{{ it.displayName }}</vmm_mod_name>
                     </mods_item>
                     <mods_item_header>$mods:availableMods</mods_item_header>
-                    <mods_item data-for="available_mods"
+                    <mods_item vmmgroup="off" data-for="available_mods"
                                 data-attr-modname="it.name"
                                 data-class-selected="it.name == selected_name"
                                 onfocus="vmm_native_lab.focus(document,event)">
@@ -64,15 +90,17 @@ vmm_native_note {
                         $mods:noModsAvailable
                     </mods_item_empty>
                 </mods_left>
-                <mods_orderframe>
+                <mods_orderframe data-model="shock2_selected_mod">
                     <mods_sort data-if="selected_mod.is_installed">
                         $mods:order
                     </mods_sort>
+                    <kex_cicon class="vmm_order_hint" data-if="selected_mod.is_installed" value="ijsb_trigger_left"/>
                     <mods_button class="sort_down"
                                     data-if="selected_mod.is_installed"
                                     onclick="vmm_native_lab.native(document,'up')"
                                     kex-button="lefttrigger">
                     </mods_button>
+                    <kex_cicon class="vmm_order_hint" data-if="selected_mod.is_installed" value="ijsb_trigger_right"/>
                     <mods_button class="sort_up"
                                     data-if="selected_mod.is_installed"
                                     onclick="vmm_native_lab.native(document,'down')"
@@ -127,11 +155,7 @@ vmm_native_note {
                 <kex_cicon value="ijsb_cancel"/>
                 $back
             </menu_action>
-            <menu_action class="only_gamepad">
-                <kex_cicon value="ijsb_trigger_left"/>
-                <kex_cicon value="ijsb_trigger_right"/>
-                $mods:order
-            </menu_action>
+
             <menu_action class="only_exists">
                 <kex_cicon value="kscan_return"/>
                 <kex_cicon value="ijsb_confirm"/>

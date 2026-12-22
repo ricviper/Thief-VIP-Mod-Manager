@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot 'VMMiProfileCodec.ps1')
 # Exact SHA-256 of both Lua files from the published Brazilian VIP Bridge v1.0 ZIP.
 function Test-PublishedBridge([string]$game){
     $lua=Join-Path $game 'local\menu\lua\modscript.lua'
@@ -106,7 +107,7 @@ function Get-ContextPlan($p,$inventory){
         if($p.states[$id] -notin 'off','normal','vip'){throw "Estado invalido: $id"}
         if($p.states[$id] -eq 'off'){continue}
 
-        if(!$byId.ContainsKey($id)){throw "Mod ativo ausente: $id"}
+        if(!$byId.ContainsKey($id)){continue} # Saved intent stays; load available mods only.
         if(Test-Protected $byId[$id]){continue}
         if($id -notin $managed -and $id -notin $fixed){throw "Recurso protegido, oficial desativado ou nome nao suportado: $id"}
     }
@@ -515,12 +516,12 @@ function Read-VMMiStore($inventory,[string]$game){
     $values=[regex]::Matches($match[0].Groups[1].Value,'(?:\||;)vmm_profiles_v1=([^;]+)')
     if($values.Count -ne 1){throw 'VMMi profile data unavailable.'}
     $payload=$values[0].Groups[1].Value
-    if($payload -cnotmatch '^V1(?:@[^@!]+![^@]*)+@END$'){throw 'Unsupported VMMi profile format.'}
+    if($payload.Length -gt 960){throw 'Shared profile payload exceeds capacity.'};$expanded=Expand-VMMiPayload $payload
     $candidate=New-Store
     $base=New-OfficialDefault $inventory
     $known=@{};foreach($m in $inventory.mods){$known[$m.id]=$m}
     $seen=@{};$missing=@();$unmapped=@()
-    $parts=$payload.Split('@')
+    $parts=$expanded.Split('@')
     for($i=1;$i -lt $parts.Count-1;$i++){
         $pair=$parts[$i].Split('!')
         if($pair.Count -ne 2){throw 'Invalid VMMi profile.'}
@@ -557,7 +558,7 @@ function Read-VMMiStore($inventory,[string]$game){
         if($key -eq '__default__'){$candidate.default=$profile}else{$candidate.profiles[$key]=$profile}
     }
     if(!$candidate.default){$candidate.default=Copy-Profile $base}
-    return @{store=$candidate;missing=@($missing|Select-Object -Unique);unmapped=@($unmapped|Select-Object -Unique);count=$seen.Count;payload=$payload}
+    return @{store=$candidate;missing=@($missing|Select-Object -Unique);unmapped=@($unmapped|Select-Object -Unique);count=$seen.Count;payload=$payload;metadataBytes=[Text.Encoding]::UTF8.GetByteCount($match[0].Groups[1].Value)}
 }
 
 function Pack-VMMiId([string]$id){
@@ -577,13 +578,114 @@ function Get-VMMiAlias($inventory,[string]$key){
     return [IO.Path]::GetFileName($c[0].path)
 }
 function Get-VMMiPlanTokens($profile,$inventory){
-    $plan=Get-ContextPlan (Copy-Profile $profile) $inventory
+    # Validate the effective loadable subset; serialize the original intent.
+    [void](Get-ContextPlan (Copy-Profile $profile) $inventory)
+    $p=Copy-Profile $profile
+    Complete-NormalOrder $p $inventory
+    $byId=@{};foreach($m in $inventory.mods){$byId[$m.id]=$m}
     $official=@('thiefee.kpf','t1rsfx.kpf','t1fixed.kpf','ttm_hd.kpf')
-    foreach($path in $plan.active){
-        if((Path-ModId $path) -in $official){continue}
-        $flag=if($path -in $plan.vip){'v'}else{'n'}
+    foreach($id in @($p.order)+@($p.normalOrder)){
+        if($id -in $official -or $p.states[$id] -notin 'normal','vip'){continue}
+        if($byId.ContainsKey($id)){
+            if(Test-Protected $byId[$id]){continue}
+            $path=(Get-ContextPath $byId[$id]).ToLowerInvariant()
+        }elseif($id -match '^workshop:\d+$'){$path=$id.ToLowerInvariant()}
+        elseif($id -match '^[^\\/:*?"<>|+\x00-\x1f]+\.kpf$'){$path='kpf:/mods/'+[IO.Path]::GetFileNameWithoutExtension($id).ToLowerInvariant()}
+        else{throw "Invalid saved mod ID: $id"}
+        $flag=if($p.states[$id] -eq 'vip'){'v'}else{'n'}
         $flag+(Pack-VMMiId $path)
     }
+}
+# Filter only known installed community mods. Unknown external paths and
+# protected/official resources retain their exact spelling and state.
+function Get-VMMiGlobalKeep([string]$payload){
+    $keep=@{}
+    foreach($part in (Expand-VMMiPayload $payload).Split('@')){
+        if($part -notmatch '^([^!]+)!(.*)$'){continue}
+        $tokens=$Matches[2]
+        if($tokens){foreach($token in $tokens.Split(',')){
+            if($token -cnotmatch '^[nv][mwx].+$'){throw 'Invalid global profile token.'}
+            $id=Path-ModId (Convert-VMMiToken $token.Substring(1))
+            if(!$id){throw 'Invalid global profile identifier.'}
+            $keep[$id]=$true
+        }}
+    }
+    return $keep
+}
+function Remove-VMMiInactivePaths([string]$raw,$managed,$keep){
+    $rx=[regex]'(?m)^(?<prefix>[ \t]*(?:mod_path|uber_mod_path)[ \t]+)(?<chain>[^\r\n]*)(?<end>\r?)$'
+    $seen=@{}
+    foreach($m in $rx.Matches($raw)){
+        $name=$m.Groups['prefix'].Value.Trim().ToLowerInvariant()
+        if($seen.ContainsKey($name)){throw "Ambiguous $name; no cleanup performed."}
+        $seen[$name]=$true
+    }
+    $next=$rx.Replace($raw,[Text.RegularExpressions.MatchEvaluator]{
+        param($m)
+        $parts=@(foreach($part in $m.Groups['chain'].Value.Split('+')){
+            $id=Path-ModId $part.Trim()
+            if($id -and $managed.ContainsKey($id) -and !$keep.ContainsKey($id)){continue}
+            $part
+        })
+        if(!$parts.Count){return $m.Groups['end'].Value}
+        return $m.Groups['prefix'].Value+($parts -join '+')+$m.Groups['end'].Value
+    })
+    return $next
+}
+function Get-VMMiGlobalCleanup($inventory,[string]$payload){
+    Get-GlobalPathCleanup $inventory (Get-VMMiGlobalKeep $payload)
+}
+function Get-GlobalPathCleanup($inventory,$keep){
+    $managed=@{}
+    foreach($id in @(Get-ContextManaged $inventory)){$managed[$id]=$true}
+    $known=@{};foreach($m in $inventory.mods){$known[$m.id]=$true}
+    $effective=@{};foreach($id in $keep.Keys){if($known.ContainsKey($id)){$effective[$id]=$true}}
+    foreach($path in @($inventory.config,(Join-Path (Split-Path $inventory.config -Parent) 'cam_user.cfg'))|Select-Object -Unique){
+        if(!(Test-Path -LiteralPath $path -PathType Leaf)){continue}
+        $raw=[IO.File]::ReadAllText($path)
+        # Recognizable missing local mod paths cannot load; preserve official IDs.
+        $eligible=@{};foreach($id in $managed.Keys){$eligible[$id]=$true}
+        foreach($line in [regex]::Matches($raw,'(?m)^[ \t]*(?:mod_path|uber_mod_path)[ \t]+([^\r\n]*)')){
+            foreach($part in $line.Groups[1].Value.Split('+')){
+                $id=Path-ModId $part.Trim()
+                if($id -match '\.kpf$' -and !$known.ContainsKey($id) -and $id -notin 'thiefee.kpf','ttm_hd.kpf','t1rsfx.kpf','t1fixed.kpf'){$eligible[$id]=$true}
+            }
+        }
+        $next=Remove-VMMiInactivePaths $raw $eligible $effective
+        if($next -cne $raw){@{path=$path;old=$raw;next=$next}}
+    }
+}
+# Manual maintenance and legacy-mode cleanup use exactly the same filter.
+function Invoke-GlobalPathCleanup($inventory,$keep){
+    if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Close Thief before optimizing load paths.'}
+    $changes=@(Get-GlobalPathCleanup $inventory $keep)
+    if(!$changes.Count){return @{files=0;removed=0}}
+    $root=Join-Path $env:LOCALAPPDATA ('ThiefVIPPriorityManager\path-cleanup-backups\'+(Get-Date -Format yyyyMMdd-HHmmssfff)+'-'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($root)
+    $done=@();$removed=0
+    foreach($entry in $changes){
+        $entry.backup=Join-Path $root ([IO.Path]::GetFileName($entry.path))
+        Copy-Item -LiteralPath $entry.path -Destination $entry.backup
+        if((Get-FileHash -LiteralPath $entry.path).Hash -ne (Get-FileHash -LiteralPath $entry.backup).Hash){throw 'Path cleanup backup verification failed.'}
+    }
+    try{
+        foreach($entry in $changes){
+            if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Thief started during cleanup.'}
+            if([IO.File]::ReadAllText($entry.path) -cne $entry.old){throw 'Configuration changed during cleanup.'}
+            $done+=$entry
+            Write-AtomicText $entry.path $entry.next
+            if([IO.File]::ReadAllText($entry.path) -cne $entry.next){throw 'Path cleanup verification failed.'}
+            $rx='(?m)^[ \t]*(?:mod_path|uber_mod_path)[ \t]+([^\r\n]*)'
+            foreach($match in [regex]::Matches($entry.old,$rx)){$removed+=$match.Groups[1].Value.Split('+').Count}
+            foreach($match in [regex]::Matches($entry.next,$rx)){$removed-=$match.Groups[1].Value.Split('+').Count}
+        }
+    }catch{foreach($entry in $done){Copy-Item -LiteralPath $entry.backup -Destination $entry.path -Force};throw}
+    return @{files=$changes.Count;removed=$removed;backup=$root}
+}
+function Get-DesktopGlobalKeep($store,$inventory){
+    $keep=@{}
+    foreach($id in @(Get-ContextRegistered $store $inventory)){$keep[$id]=$true}
+    return $keep
 }
 function Write-VMMiStore($store,$inventory,[string]$game,[string]$expectedPayload){
     if(!(Test-VMMiOwner $game)){throw 'Integrated runtime ownership changed.'}
@@ -592,10 +694,15 @@ function Write-VMMiStore($store,$inventory,[string]$game,[string]$expectedPayloa
     $raw=[IO.File]::ReadAllText($cfg)
     $live=Read-VMMiStore $inventory $game
     if(!$live -or $live.payload -cne $expectedPayload){throw 'VMMi profiles changed. Refresh the Desktop before applying.'}
-    if($live.missing.Count -or $live.unmapped.Count){throw 'Unresolved mods or campaigns in VMMi. Shared write blocked to protect profiles.'}
+    # Missing inventory entries do not invalidate the saved profile.
     $oldParts=@{}
-    foreach($part in $live.payload.Split('@')){if($part -match '^([^!]+)!(.*)$'){$oldParts[(Convert-VMMiToken $Matches[1])]=@{packed=$Matches[1];mods=$Matches[2]}}}
-    $entries=@{};$profiles=@{'__default__'=$store.default}
+    foreach($part in (Expand-VMMiPayload $live.payload).Split('@')){if($part -match '^([^!]+)!(.*)$'){$oldParts[(Convert-VMMiToken $Matches[1])]=@{packed=$Matches[1];mods=$Matches[2]}}}
+    $entries=@{}
+    foreach($alias in @($live.unmapped)){
+        $part=$oldParts[$alias]
+        if($part){$entries[$alias]=$part.packed+'!'+$part.mods}
+    }
+    $profiles=@{'__default__'=$store.default}
     foreach($key in $store.profiles.Keys){$profiles[$key]=$store.profiles[$key]}
     foreach($key in $profiles.Keys){
         $alias=Get-VMMiAlias $inventory $key
@@ -616,7 +723,7 @@ function Write-VMMiStore($store,$inventory,[string]$game,[string]$expectedPayloa
         $entries[$alias]=(Pack-VMMiId $alias)+'!'+($tokens -join ',')
     }
     $keys=[string[]]@($entries.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
-    $payload=(@('V1')+@(foreach($key in $keys){$entries[$key]})+@('END')) -join '@'
+    $payload=Compress-VMMiPayload ((@('V1')+@(foreach($key in $keys){$entries[$key]})+@('END')) -join '@')
     $rx=[regex]'(?m)^[ \t]*seta?[ \t]+g_region[ \t]+"(MCM1\|[^"\r\n]*)"[ \t]*\r?$'
     $matches=$rx.Matches($raw)
     if($matches.Count -ne 1){throw 'Ambiguous archived VMMi configuration.'}
@@ -626,15 +733,32 @@ function Write-VMMiStore($store,$inventory,[string]$game,[string]$expectedPayloa
     $new=$keyRx.Replace($old,[Text.RegularExpressions.MatchEvaluator]{param($m)$m.Groups['prefix'].Value+'vmm_profiles_v1='+$payload},1)
     if([Text.Encoding]::UTF8.GetByteCount($new) -gt 960){throw 'Shared profile storage exceeds 960 bytes. No data changed.'}
     $next=$raw.Substring(0,$matches[0].Groups[1].Index)+$new+$raw.Substring($matches[0].Groups[1].Index+$old.Length)
-    if($next -ceq $raw){return $live}
+    $cleanup=@(Get-VMMiGlobalCleanup $inventory $payload)
+    if($next -ceq $raw -and !$cleanup.Count){return $live}
     if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Thief is running.'}
     if([IO.File]::ReadAllText($cfg) -cne $raw){throw 'Configuration changed during write. Refresh first.'}
     $backup=$cfg+'.vmmi-desktop-'+(Get-Date -Format yyyyMMdd-HHmmssfff)+'.bak'
     Copy-Item -LiteralPath $cfg -Destination $backup
+    $touched=@()
+    foreach($entry in $cleanup){
+        $entry.backup=$entry.path+'.vmmi-cleanup-'+[guid]::NewGuid().ToString('N')+'.bak'
+        Copy-Item -LiteralPath $entry.path -Destination $entry.backup
+    }
     try{
-        Write-AtomicText $cfg $next
+        if($next -cne $raw){Write-AtomicText $cfg $next}
+        foreach($entry in $cleanup){
+            if(Get-Process Thief1Remastered -ErrorAction SilentlyContinue){throw 'Thief started during global cleanup.'}
+            if([IO.File]::ReadAllText($entry.path) -cne $entry.old){throw 'Mod paths changed during global cleanup.'}
+            $touched+=$entry
+            Write-AtomicText $entry.path $entry.next
+            if([IO.File]::ReadAllText($entry.path) -cne $entry.next){throw 'Global cleanup readback failed.'}
+        }
         $verified=Read-VMMiStore $inventory $game
         if($verified.payload -cne $payload -or [IO.File]::ReadAllText($cfg) -cne $next){throw 'Shared profile readback failed.'}
         return $verified
-    }catch{Copy-Item -LiteralPath $backup -Destination $cfg -Force;throw}
+    }catch{
+        foreach($entry in $touched){Copy-Item -LiteralPath $entry.backup -Destination $entry.path -Force}
+        Copy-Item -LiteralPath $backup -Destination $cfg -Force
+        throw
+    }
 }

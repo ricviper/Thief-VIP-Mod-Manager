@@ -1,5 +1,18 @@
 ﻿# Workshop local mounting for the v0.3.8 preview.
 # Only valid standalone mod archives; never campaigns. Never overwrite unrelated files.
+# A reserved alias may be a manual copy rather than an NTFS hardlink.
+# Reuse only exact content, without claiming ownership or overwriting it.
+function Test-VMMWorkshopMountMatch([string]$Source,[string]$Local){
+    try{
+        if(!(Test-Path -LiteralPath $Source -PathType Leaf) -or !(Test-Path -LiteralPath $Local -PathType Leaf)){return $false}
+        $a=[VmmUI.LinkedFiles]::IdentityAny($Source)
+        $b=[VmmUI.LinkedFiles]::IdentityAny($Local)
+        if(!$a -or !$b){return $false}
+        if($a -eq $b){return $true}
+        if((Get-Item -LiteralPath $Source).Length -ne (Get-Item -LiteralPath $Local).Length){return $false}
+        return ((Get-FileHash -LiteralPath $Source).Hash -eq (Get-FileHash -LiteralPath $Local).Hash)
+    }catch{return $false}
+}
 function Sync-WorkshopLinks($inventory,[string]$game){
     $result=@{map=@{};created=0;updated=0;warnings=@();orphans=@{}}
     if($inventory.edition -ne 'Steam'){return $result}
@@ -30,6 +43,10 @@ function Sync-WorkshopLinks($inventory,[string]$game){
             if(Test-Path -LiteralPath $dest){
                 $existing=[VmmUI.LinkedFiles]::IdentityAny($dest)
                 if($existing -eq $src){$result.map[$id]=$name;continue}
+                if(!$records.ContainsKey($id) -and (Test-VMMWorkshopMountMatch $m.path $dest)){
+                    $result.map[$id]=$name
+                    continue
+                }
                 if(!$records.ContainsKey($id) -or $existing -ne $records[$id].identity){throw 'Destination already exists and is not owned by VMM'}
             }else{
                 # Reuse an existing verified manual hard link, without taking ownership.
